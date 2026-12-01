@@ -135,8 +135,9 @@ _result=$(_run_interactive "$FIXTURES_DIR" '
   alias k >/dev/null 2>&1 && echo "__AL_k__"
 
   # Short agent/tmux/kube aliases
-  alias pus >/dev/null 2>&1 && echo "__AL_pus__"
-  alias puss >/dev/null 2>&1 && echo "__AL_puss__"
+  printf "\n__AL_pus__=%s\n" "${BASH_ALIASES[pus]}"
+  printf "\n__AL_puss__=%s\n" "${BASH_ALIASES[puss]}"
+  printf "\n__AL_pi_src__=%s\n" "${BASH_ALIASES[pi-unleashed-safely-src]}"
   alias tnc >/dev/null 2>&1 && echo "__AL_tnc__"
   alias tncw >/dev/null 2>&1 && echo "__AL_tncw__"
   alias kld >/dev/null 2>&1 && echo "__AL_kld__"
@@ -179,8 +180,9 @@ assert_match "qco alias" "__AL_qco__" "$_result"
 assert_match "qpush alias" "__AL_qpush__" "$_result"
 assert_match "k alias (with kubectl stub)" "__AL_k__" "$_result"
 
-assert_match "pus alias" "__AL_pus__" "$_result"
-assert_match "puss alias" "__AL_puss__" "$_result"
+assert_match "pus enables BuildKit" "^__AL_pus__=pi-unleashed-safely --buildkit$" "$_result"
+assert_match "puss enables BuildKit through source alias" "^__AL_puss__=pi-unleashed-safely-src --buildkit$" "$_result"
+assert_match "source alias preserves source directory" "^__AL_pi_src__=pi-unleashed-safely -m ~/src/$" "$_result"
 assert_match "tnc alias" "__AL_tnc__" "$_result"
 assert_match "tncw alias" "__AL_tncw__" "$_result"
 assert_match "kld alias" "__AL_kld__" "$_result"
