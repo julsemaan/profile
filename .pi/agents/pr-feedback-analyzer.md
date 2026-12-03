@@ -3,7 +3,7 @@ name: pr-feedback-analyzer
 description: Fetch pull-request state, actionable feedback, CI, and exact reply-routing metadata. Read-only.
 profile_model: custom/large
 prompt_mode: append
-exclude_extensions: build-plan-mode
+exclude_extensions: build-plan-mode, agent-status-pi
 tools: ext:pi-mcp-adapter/mcp, ext:pi-mcp-adapter/mcpScript, ext:todo/todo, mcp__github__*, mcp__bitbucket__*
 ---
 

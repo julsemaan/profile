@@ -3,7 +3,7 @@ name: model-test-orchestrator
 description: "Test model alias resolution: invoke child worker and report which models were used."
 profile_model: custom/large
 prompt_mode: append
-exclude_extensions: build-plan-mode
+exclude_extensions: build-plan-mode, agent-status-pi
 tools: ext:todo/todo
 allowed_subagents: model-test-worker
 ---

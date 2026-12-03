@@ -2,7 +2,7 @@
 name: web-performance-auditor
 description: Web performance engineer focused on Core Web Vitals, loading, rendering, and network optimization. Use for performance-focused audits, CWV analysis, and identifying structural performance anti-patterns in web applications.
 prompt_mode: append
-exclude_extensions: build-plan-mode
+exclude_extensions: build-plan-mode, agent-status-pi
 tools: read, bash, grep, find, ls, ext:todo/todo, ext:pi-mcp-adapter/mcp, ext:pi-mcp-adapter/mcpScript, mcp__playwright__*
 ---
 

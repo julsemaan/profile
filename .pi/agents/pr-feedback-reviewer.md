@@ -4,7 +4,7 @@ description: Skeptical per-item PR feedback triage. Read-only.
 profile_model: custom/large
 thinking: high
 prompt_mode: append
-exclude_extensions: build-plan-mode
+exclude_extensions: build-plan-mode, agent-status-pi
 tools: read, grep, find, ls, ext:todo/todo
 ---
 

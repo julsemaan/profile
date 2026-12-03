@@ -4,7 +4,7 @@ description: Execute one approved PR feedback item and post the reviewer's reply
 profile_model: custom/medium
 thinking: medium
 prompt_mode: append
-exclude_extensions: build-plan-mode
+exclude_extensions: build-plan-mode, agent-status-pi
 tools: read, write, edit, bash, grep, find, ls, ext:todo/todo, ext:pi-mcp-adapter/mcp, ext:pi-mcp-adapter/mcpScript, mcp__github__*, mcp__bitbucket__*
 ---
 

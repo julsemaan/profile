@@ -3,7 +3,7 @@ name: model-test-worker
 description: "Child worker that echoes input and reads settings, verifying model alias custom/medium."
 profile_model: custom/medium
 prompt_mode: append
-exclude_extensions: build-plan-mode
+exclude_extensions: build-plan-mode, agent-status-pi
 tools: ls, read, ext:todo/todo
 ---
 

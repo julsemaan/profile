@@ -56,6 +56,27 @@ else
   test_fail "native subagents replaces the legacy extension" "missing profile integration or legacy extension remains"
 fi
 
+# Configured children must not load parent-only lifecycle handlers.
+for agent in "$REPO_ROOT"/.pi/agents/*.md; do
+  if awk '
+    NR == 1 { next }
+    /^---$/ { exit }
+    /^exclude_extensions:/ {
+      sub(/^exclude_extensions:[[:space:]]*/, "")
+      count = split($0, exclusions, ",")
+      for (i = 1; i <= count; i++) {
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", exclusions[i])
+        excluded[exclusions[i]] = 1
+      }
+    }
+    END { exit !(excluded["build-plan-mode"] && excluded["agent-status-pi"]) }
+  ' "$agent"; then
+    test_pass "${agent##*/} excludes build-plan-mode and agent-status-pi"
+  else
+    test_fail "${agent##*/} excludes build-plan-mode and agent-status-pi" "missing required extension exclusion"
+  fi
+done
+
 # 5. settings.json parses as valid JSON
 if command -v node >/dev/null 2>&1; then
   if node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$settings_json" 2>/dev/null; then
