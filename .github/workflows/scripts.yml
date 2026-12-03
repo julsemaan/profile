@@ -85,6 +85,8 @@ jobs:
         run: bash tests/pi-unleashed-safely-test.sh
       - name: Run pi config tests
         run: bash tests/pi-config-test.sh
+      - name: Run port-forward tests
+        run: bash tests/port-forward-test.sh
 
   tmux-equalize-row:
     name: tmux-equalize-row tests

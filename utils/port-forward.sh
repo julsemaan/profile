@@ -51,7 +51,8 @@ function cleanup {
 trap cleanup EXIT INT TERM
 
 line_no=0
-while IFS=, read -r name namespace resource local_port remote_port context kubeconfig; do
+while IFS=, read -r name namespace resource local_port remote_port context kubeconfig ||
+  [[ -n "${name}${namespace}${resource}${local_port}${remote_port}${context}${kubeconfig}" ]]; do
   line_no=$((line_no + 1))
 
   # Trim leading/trailing whitespace
