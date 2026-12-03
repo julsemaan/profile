@@ -1,10 +1,20 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createExtensionRuntime, loadExtensions } from "/usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/index.js";
 import { createEventBus } from "/usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/core/event-bus.js";
+
+it("excludes completion bells and retains existing exclusions for repository agents", () => {
+ for (const agent of readdirSync(".pi/agents").filter(file => file.endsWith(".md"))) {
+  const content = readFileSync(join(".pi/agents", agent), "utf8");
+  const exclusions = content.match(/^exclude_extensions: (.+)$/m)![1].split(",").map(name => name.trim());
+  for (const extension of ["build-plan-mode", "agent-status-pi", "completion-bell"]) {
+   assert.ok(exclusions.includes(extension), `${agent} must exclude ${extension}`);
+  }
+ }
+});
 
 it("allows native MCP calls only for the servers each restricted agent needs", () => {
  for (const [agent, servers] of [

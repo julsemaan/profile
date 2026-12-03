@@ -4,7 +4,7 @@ description: General-purpose implementation worker for delegated coding tasks. U
 profile_model: custom/medium
 thinking: medium
 prompt_mode: append
-exclude_extensions: build-plan-mode, agent-status-pi
+exclude_extensions: build-plan-mode, agent-status-pi, completion-bell
 tools: read, write, edit, bash, grep, find, ls, ext:todo/todo
 ---
 

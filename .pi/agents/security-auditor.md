@@ -2,7 +2,7 @@
 name: security-auditor
 description: Security engineer focused on vulnerability detection, threat modeling, and secure coding practices. Use for security-focused code review, threat analysis, or hardening recommendations.
 prompt_mode: append
-exclude_extensions: build-plan-mode, agent-status-pi
+exclude_extensions: build-plan-mode, agent-status-pi, completion-bell
 tools: read, bash, grep, find, ls, ext:todo/todo
 ---
 

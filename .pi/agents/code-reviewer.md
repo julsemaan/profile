@@ -3,7 +3,7 @@ name: code-reviewer
 description: Senior code reviewer that evaluates changes across five dimensions — correctness, readability, architecture, security, and performance. Use for thorough code review before merge.
 profile_model: custom/large
 prompt_mode: append
-exclude_extensions: build-plan-mode, agent-status-pi
+exclude_extensions: build-plan-mode, agent-status-pi, completion-bell
 tools: read, bash, grep, find, ls, ext:todo/todo
 ---
 
