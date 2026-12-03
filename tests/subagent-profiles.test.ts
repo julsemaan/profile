@@ -1,10 +1,27 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createExtensionRuntime, loadExtensions } from "/usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/index.js";
 import { createEventBus } from "/usr/local/lib/node_modules/@earendil-works/pi-coding-agent/dist/core/event-bus.js";
+
+it("allows native MCP calls only for the servers each restricted agent needs", () => {
+ for (const [agent, servers] of [
+  ["pr-feedback-analyzer", ["github", "bitbucket"]],
+  ["pr-feedback-worker", ["github", "bitbucket"]],
+  ["web-performance-auditor", ["playwright"]],
+ ] as const) {
+  const content = readFileSync(`.pi/agents/${agent}.md`, "utf8");
+  const tools = content.match(/^tools: (.+)$/m)![1].split(", ");
+  assert.deepEqual(tools.filter(t => t.startsWith("mcp__")), servers.map(s => `mcp__${s}__*`), agent);
+  assert.ok(tools.includes("ext:todo/todo"), agent);
+ }
+ const analyzer = readFileSync(".pi/agents/pr-feedback-analyzer.md", "utf8");
+ assert.doesNotMatch(analyzer.match(/^tools: (.+)$/m)![1], /\b(read|write|edit|bash)\b/);
+ const reviewer = readFileSync(".pi/agents/pr-feedback-reviewer.md", "utf8");
+ assert.equal(reviewer.match(/^tools: (.+)$/m)![1], "read, grep, find, ls, ext:todo/todo");
+});
 
 it("advertises live native Agent routing with explicit thinking and project precedence without tool interception", async () => {
  const root = mkdtempSync(join(tmpdir(), "subagent-profiles-"));

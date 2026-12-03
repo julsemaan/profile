@@ -5,7 +5,7 @@ profile_model: custom/medium
 thinking: medium
 prompt_mode: append
 exclude_extensions: build-plan-mode
-tools: read, write, edit, bash, grep, find, ls, ext:todo/todo, ext:pi-mcp-adapter/mcp, ext:pi-mcp-adapter/mcpScript
+tools: read, write, edit, bash, grep, find, ls, ext:todo/todo, ext:pi-mcp-adapter/mcp, ext:pi-mcp-adapter/mcpScript, mcp__github__*, mcp__bitbucket__*
 ---
 
 Execute one actionable PR feedback item.

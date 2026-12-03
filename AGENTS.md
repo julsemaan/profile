@@ -160,8 +160,10 @@ Located at the repository root, the `.pi/` directory configures the pi coding ag
   Agent definitions use `profile_model` for `custom/large` or `custom/medium`
   aliases instead of upstream `model` pins, `prompt_mode: append` for inherited
   context, and `exclude_extensions: build-plan-mode` to avoid child UI enforcement.
-  Explicit `ext:` selectors restrict extension tools. MCP adapter tools use
-  `ext:pi-mcp-adapter/mcp` and `ext:pi-mcp-adapter/mcpScript`, not built-in MCP selectors.
+  Explicit `ext:` selectors restrict extension tools. Keep the MCP adapter selectors
+  alongside native `mcp__<server>__*` selectors for each server an agent needs.
+  Adapter calls also pass through native tool scope checks. Native selectors admit
+  `codemode` and `tool_search` automatically; other tool restrictions stay unchanged.
   Only `model-test-orchestrator` sets `allowed_subagents`, to `model-test-worker`.
 - **`modes/`** — Custom modes (brainstorm).
 - **`AGENTS.md`** — Global agent context, synced to `~/.pi/agent/AGENTS.md`.
