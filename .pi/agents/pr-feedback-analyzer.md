@@ -1,8 +1,10 @@
 ---
 name: pr-feedback-analyzer
 description: Fetch pull-request state, actionable feedback, CI, and exact reply-routing metadata. Read-only.
-model: custom/large
-tools: mcp, todo
+profile_model: custom/large
+prompt_mode: append
+exclude_extensions: build-plan-mode
+tools: ext:pi-mcp-adapter/mcp, ext:pi-mcp-adapter/mcpScript, ext:todo/todo
 ---
 
 Analyze one pull request and return normalized actionable feedback.

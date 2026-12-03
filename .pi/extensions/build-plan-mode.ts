@@ -61,7 +61,7 @@ const PR_EXECUTION_INSTRUCTIONS = `This execution is authorized to implement the
 4. Inspect the diff and commit only the intended changes.
 5. Read and follow the existing github-open-pr or bitbucket-open-pr skill according to the remote. Preserve its clean-worktree checks, duplicate detection, supported-host rules, push-failure handling, and one-push behavior.
 6. Report the commit SHA and pull request URL.`;
-const AUTO_PLAN_BUILD_INSTRUCTIONS = `This is an explicitly activated /plan-build workflow. Stay in plan mode while exploring and asking questions. Do not infer completion from an ordinary response or a question. Once all required questions are answered, call finish_plan exactly once with a nonempty, self-contained plan containing decisions, files, implementation steps, and validation. The tool will start a fresh build session after this turn settles.`;
+const AUTO_PLAN_BUILD_INSTRUCTIONS = `This is an explicitly activated /plan-build workflow. Stay in plan mode while exploring and asking questions. Agent and SubagentWorkflow may only delegate read-only inspection, research, or planning; pass these restrictions to delegates. Do not infer completion from an ordinary response or a question. Once all required questions are answered, call finish_plan exactly once with a nonempty, self-contained plan containing decisions, files, implementation steps, and validation. The tool will start a fresh build session after this turn settles.`;
 const FINISH_PLAN_PARAMS = Type.Object({
 	plan: Type.String({ minLength: 1, description: "A nonempty, self-contained plan with decisions, files, implementation steps, and validation." }),
 });
@@ -128,7 +128,7 @@ function buildFinalizePlanPrompt(extraInstructions?: string): string {
 	return [
 		"Write the handoff for a fresh build session. The build agent will receive only your response, not this conversation.",
 		"State what to change, the decisions we've settled, and any constraints the implementation must preserve. Include the relevant files, implementation steps, and commands to check the result. Carry over findings the build agent would otherwise have to rediscover.",
-		"Leave out discarded options and generic development advice. Return only the handoff. Do not implement anything.",
+		"Leave out discarded options and generic development advice. Return only the handoff. Do not implement anything. Agent and SubagentWorkflow may only delegate read-only inspection, research, or planning; pass these restrictions to delegates.",
 		extra ? `Additional instructions for the plan: ${extra}` : undefined,
 	]
 		.filter(Boolean)

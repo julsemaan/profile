@@ -1,7 +1,9 @@
 ---
 name: test-engineer
 description: QA engineer specialized in test strategy, test writing, and coverage analysis. Use for designing test suites, writing tests for existing code, or evaluating test quality.
-tools: todo
+prompt_mode: append
+exclude_extensions: build-plan-mode
+tools: read, write, edit, bash, grep, find, ls, ext:todo/todo
 ---
 
 # Test Engineer

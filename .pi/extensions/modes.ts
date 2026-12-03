@@ -69,7 +69,7 @@ IMPORTANT: You are in PLAN MODE.
 - Never use \`bash\` for mutating commands.
 - Never change git state or working tree.
 - Never post PR reviews, comments, or replies.
-- Never use \`subagent\` to implement or cause side effects.
+- Never use \`Agent\` or \`SubagentWorkflow\` to implement or cause side effects. Read-only delegation for inspection, research, and planning is allowed; explicitly pass these restrictions to delegated agents and workflows.
 - Use tools only for inspection, evidence gathering, research, clarification, and planning.
 - To save a plan document, use only the dedicated \`write_tmp_document\` and \`edit_tmp_document\` tools.
 - If requirements are ambiguous, ask clarifying questions.

@@ -144,7 +144,7 @@ Located at the repository root, the `.pi/` directory configures the pi coding ag
 - **`models.json`** — Provider overrides; keep the file shaped as `{"providers": {}}` because pi rejects an empty object. The context window cap lives in the extension below.
 - **`mcp.json`** — MCP server definitions (Context7 docs, Playwright, GitHub MCP, Bitbucket MCP).
 - **`extensions/`** — Custom pi extensions (todo tracking,
-  build-plan mode, question asking, subagent delegation, modes switcher,
+  build-plan mode, question asking, model-profile integration, modes switcher,
   context window cap). The cap clamps every model's context window to 272K so
   requests stay in the standard-context pricing tier; that is why a 1M model
   reports 272K in the footer and `/model`.
@@ -153,6 +153,16 @@ Located at the repository root, the `.pi/` directory configures the pi coding ag
   `pr-feedback-reviewer`, `pr-feedback-worker`, `model-test-orchestrator`,
   `model-test-worker`).
 - **`prompts/`** — Prompt templates (`pr-feedback`, `fix-lint`, `model-test`).
+- **Subagents** use `@tintinweb/pi-subagents@0.26.3` and its native `Agent` tool.
+  Call with `subagent_type`, `prompt`, `description`, and `run_in_background: false`
+  for dependent workflows. Wait for each full result before the next step. If handed
+  to the background, retrieve the completed result with `get_subagent_result` first.
+  Agent definitions use `profile_model` for `custom/large` or `custom/medium`
+  aliases instead of upstream `model` pins, `prompt_mode: append` for inherited
+  context, and `exclude_extensions: build-plan-mode` to avoid child UI enforcement.
+  Explicit `ext:` selectors restrict extension tools. MCP adapter tools use
+  `ext:pi-mcp-adapter/mcp` and `ext:pi-mcp-adapter/mcpScript`, not built-in MCP selectors.
+  Only `model-test-orchestrator` sets `allowed_subagents`, to `model-test-worker`.
 - **`modes/`** — Custom modes (brainstorm).
 - **`AGENTS.md`** — Global agent context, synced to `~/.pi/agent/AGENTS.md`.
 

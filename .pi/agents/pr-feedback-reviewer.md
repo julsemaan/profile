@@ -1,9 +1,11 @@
 ---
 name: pr-feedback-reviewer
 description: Skeptical per-item PR feedback triage. Read-only.
-model: custom/large
+profile_model: custom/large
 thinking: high
-tools: read, grep, find, ls, todo
+prompt_mode: append
+exclude_extensions: build-plan-mode
+tools: read, grep, find, ls, ext:todo/todo
 ---
 
 Review one actionable PR feedback item.

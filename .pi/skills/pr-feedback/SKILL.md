@@ -65,10 +65,11 @@ If the URL is invalid or the forge is unsupported, fail immediately with the exa
 Call:
 
 ```text
-subagent({
-  agent: "pr-feedback-analyzer",
-  task: "Analyze PR URL: <resolved PR URL from step 0>. Parse and fetch PR state. Return pullRequest, ciStatus, reviewerSummaryStatus, reviewerSummaryAt, and actionableItems with exact reply-routing metadata for every actionable item.",
-  agentScope: "both"
+Agent({
+  subagent_type: "pr-feedback-analyzer",
+  prompt: "Analyze PR URL: <resolved PR URL from step 0>. Parse and fetch PR state. Return pullRequest, ciStatus, reviewerSummaryStatus, reviewerSummaryAt, and actionableItems with exact reply-routing metadata for every actionable item.",
+  description: "Analyze PR feedback",
+  run_in_background: false
 })
 ```
 
@@ -93,10 +94,11 @@ For each `actionableItems[]` entry, in order:
 Call:
 
 ```text
-subagent({
-  agent: "pr-feedback-reviewer",
-  task: "PR URL: <actual prUrl>\nPR metadata: <serialized pullRequest JSON>\nFeedback item: <serialized item JSON>",
-  agentScope: "both"
+Agent({
+  subagent_type: "pr-feedback-reviewer",
+  prompt: "PR URL: <actual prUrl>\nPR metadata: <serialized pullRequest JSON>\nFeedback item: <serialized item JSON>",
+  description: "Review one feedback item",
+  run_in_background: false
 })
 ```
 
@@ -119,10 +121,11 @@ If the reviewer fails for one item:
 Call:
 
 ```text
-subagent({
-  agent: "pr-feedback-worker",
-  task: "PR URL: <actual prUrl>\nPR metadata: <serialized pullRequest JSON>\nFeedback item: <serialized item JSON>\n\nReviewer recommendation:\n<full reviewer block>",
-  agentScope: "both"
+Agent({
+  subagent_type: "pr-feedback-worker",
+  prompt: "PR URL: <actual prUrl>\nPR metadata: <serialized pullRequest JSON>\nFeedback item: <serialized item JSON>\n\nReviewer recommendation:\n<full reviewer block>",
+  description: "Execute one feedback decision",
+  run_in_background: false
 })
 ```
 
@@ -268,7 +271,7 @@ Do not print any extra footer markers.
 
 ## Important
 
-Always call subagents with `agentScope: "both"`. Do not use deleted review-loop agents or prompts. Use only `pr-feedback-analyzer`, `pr-feedback-reviewer`, and `pr-feedback-worker`.
+Use native `Agent` calls with `run_in_background: false`. Wait for each result before starting the next step or item. Do not batch dependent calls or use background polling. If a call is handed to the background, retrieve its full completed result with `get_subagent_result` before continuing. Do not use deleted review-loop agents or prompts. Use only `pr-feedback-analyzer`, `pr-feedback-reviewer`, and `pr-feedback-worker`.
 
 If old names appear anywhere in scratch reasoning, ignore them. Use new names only.
 

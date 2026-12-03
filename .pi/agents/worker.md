@@ -1,9 +1,11 @@
 ---
 name: worker
 description: General-purpose implementation worker for delegated coding tasks. Use for isolated, parallelizable implementation work. Not a reviewer or PR feedback agent.
-model: custom/medium
+profile_model: custom/medium
 thinking: medium
-tools: read, write, edit, bash, grep, find, ls, todo
+prompt_mode: append
+exclude_extensions: build-plan-mode
+tools: read, write, edit, bash, grep, find, ls, ext:todo/todo
 ---
 
 # Worker

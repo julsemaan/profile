@@ -42,13 +42,19 @@ else
   test_fail ".pi/settings.json defaults to gpt-6-luna" "defaultModel is not gpt-6-luna"
 fi
 
-for pkg in "npm:pi-web-access" "npm:@earendil-works/pi-tui" "npm:pi-mcp-adapter" "npm:agent-status-pi@0.1.33" "npm:pi-claude-bridge" "https://github.com/DietrichGebert/ponytail@v4.7.0"; do
+for pkg in "npm:pi-web-access" "npm:@earendil-works/pi-tui" "npm:pi-mcp-adapter" "npm:agent-status-pi@0.1.33" "npm:pi-claude-bridge" "npm:@tintinweb/pi-subagents@0.26.3" "https://github.com/DietrichGebert/ponytail@v4.7.0"; do
   if grep -qF "$pkg" "$settings_json"; then
     test_pass ".pi/settings.json contains $pkg"
   else
     test_fail ".pi/settings.json contains $pkg" "missing: $pkg"
   fi
 done
+
+if [[ -f "$REPO_ROOT/.pi/extensions/subagent-profiles.ts" && ! -e "$REPO_ROOT/.pi/extensions/subagent" ]]; then
+  test_pass "native subagents replaces the legacy extension"
+else
+  test_fail "native subagents replaces the legacy extension" "missing profile integration or legacy extension remains"
+fi
 
 # 5. settings.json parses as valid JSON
 if command -v node >/dev/null 2>&1; then

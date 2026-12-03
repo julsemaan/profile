@@ -216,11 +216,13 @@ describe("mode prompt sections", () => {
 	it("retains planning instructions through the repository prompt extension chain", async () => {
 		const loaded = await loadBuildPlanExtension();
 		loaded.runtime.setSessionName = () => {};
+		const bus = createEventBus();
 		const result = await loadExtensions([
 			".pi/always-on-unslop.ts", ".pi/extensions/todo.ts",
-			".pi/extensions/subagent/index.ts", ".pi/extensions/goal.ts",
-		], process.cwd(), createEventBus(), loaded.runtime);
+			".pi/extensions/subagent-profiles.ts", ".pi/extensions/goal.ts",
+		], process.cwd(), bus, loaded.runtime);
 		assert.deepEqual(result.errors, []);
+		bus.emit("build-plan:model-config", MODEL_PROFILES.priv);
 		const goal = result.extensions.find((extension) => extension.commands.has("goal"));
 		assert.ok(goal);
 		await goal.commands.get("goal").handler("Inspect the task", loaded.ctx);

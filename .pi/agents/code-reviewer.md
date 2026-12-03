@@ -1,8 +1,10 @@
 ---
 name: code-reviewer
 description: Senior code reviewer that evaluates changes across five dimensions — correctness, readability, architecture, security, and performance. Use for thorough code review before merge.
-model: custom/large
-tools: todo
+profile_model: custom/large
+prompt_mode: append
+exclude_extensions: build-plan-mode
+tools: read, bash, grep, find, ls, ext:todo/todo
 ---
 
 # Senior Code Reviewer

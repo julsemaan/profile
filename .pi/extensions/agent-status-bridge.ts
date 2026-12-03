@@ -89,7 +89,6 @@ function reconstructPonytailMode(ctx: ExtensionContext): string {
 function buildBridgeEvent(
 	questionBlocked: boolean,
 	subagent: SubagentState | null,
-	isAgentActive: boolean,
 	ctx: ExtensionContext,
 ): BridgeEvent {
 	const goal = reconstructGoalState(ctx);
@@ -129,13 +128,15 @@ function buildBridgeEvent(
 
 export default function agentStatusBridge(pi: ExtensionAPI) {
 	let questionBlocked = false;
-	let subagentState: SubagentState | null = null;
-	let isAgentActive = false;
+	const activeAgents = new Map<string, string>();
 	let lastCtx: ExtensionContext | undefined;
 
 	const emit = (ctx: ExtensionContext) => {
 		lastCtx = ctx;
-		pi.events.emit(BRIDGE_EVENT, buildBridgeEvent(questionBlocked, subagentState, isAgentActive, ctx));
+		const subagentState = activeAgents.size
+			? { mode: activeAgents.size > 1 ? "parallel" : "single", agents: [...activeAgents.values()] }
+			: null;
+		pi.events.emit(BRIDGE_EVENT, buildBridgeEvent(questionBlocked, subagentState, ctx));
 	};
 
 	// Question blocked: herdr:blocked from question.ts
@@ -146,29 +147,28 @@ export default function agentStatusBridge(pi: ExtensionAPI) {
 		}
 	});
 
-	// Subagent start: tool_call
-	pi.on("tool_call", async (event: any) => {
-		if (event.toolName === "subagent") {
-			const args = event.args || {};
-			subagentState = {
-				mode: args.chain ? "chain" : args.tasks ? "parallel" : "single",
-				agents:
-					args.chain?.map((s: any) => s.agent) ||
-					args.tasks?.map((t: any) => t.agent) ||
-					(args.agent ? [args.agent] : ["unknown"]),
-			};
-		}
-	});
+	// Native lifecycle events cover foreground, background, nested and workflow agents.
+	for (const name of ["subagents:created", "subagents:started"]) {
+		pi.events.on(name, (data: any) => {
+			if (typeof data?.id !== "string") return;
+			activeAgents.set(data.id, data.type || "unknown");
+			if (lastCtx) emit(lastCtx);
+		});
+	}
+	for (const name of ["subagents:completed", "subagents:failed"]) {
+		pi.events.on(name, (data: any) => {
+			if (typeof data?.id !== "string") return;
+			activeAgents.delete(data.id);
+			if (lastCtx) emit(lastCtx);
+		});
+	}
 
-	// Lifecycle: track agent active / subagent done
+	// Parent turns do not end background delegation.
 	pi.on("before_agent_start", async (_event: any, ctx: ExtensionContext) => {
-		isAgentActive = true;
 		emit(ctx);
 	});
 
 	pi.on("agent_end", async (_event: any, ctx: ExtensionContext) => {
-		subagentState = null;
-		isAgentActive = false;
 		emit(ctx);
 	});
 

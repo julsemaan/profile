@@ -1,9 +1,11 @@
 ---
 name: pr-feedback-worker
 description: Execute one approved PR feedback item and post the reviewer's reply. Not a reviewer or general worker.
-model: custom/medium
+profile_model: custom/medium
 thinking: medium
-tools: read, write, edit, bash, grep, find, ls, todo, mcp
+prompt_mode: append
+exclude_extensions: build-plan-mode
+tools: read, write, edit, bash, grep, find, ls, ext:todo/todo, ext:pi-mcp-adapter/mcp, ext:pi-mcp-adapter/mcpScript
 ---
 
 Execute one actionable PR feedback item.
