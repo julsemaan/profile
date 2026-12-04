@@ -524,6 +524,59 @@ describe("plan execution commands", () => {
 		assert.match(loaded.ctx.replacementPrompts[0] ?? "", /## Plan/);
 	});
 
+	it("rejects /execute-plan-tmux while busy", async () => {
+		const loaded = await loadBuildPlanExtension();
+		loaded.ctx.isIdle = () => false;
+		await command(loaded, "execute-plan-tmux")("", loaded.ctx);
+		assert.match(loaded.ctx.ui.notifications.join("\n"), /Wait for the current turn/);
+		assert.equal(loaded.sent.length, 0);
+		assert.equal(loaded.ctx.newSessionCalls.length, 0);
+	});
+
+	it("finalizes before routing a fresh build session to perform the tmux handoff", async () => {
+		const loaded = await loadBuildPlanExtension();
+		await command(loaded, "model-profile")("openrouterHybrid", loaded.ctx);
+		let idle = true;
+		loaded.ctx.isIdle = () => idle;
+		loaded.runtime.sendUserMessage = (content: string) => {
+			loaded.sent.push({ content });
+			assert.equal(loaded.ctx.newSessionCalls.length, 0);
+			idle = false;
+			queueMicrotask(() => {
+				loaded.ctx.sessionManager.entries.push({
+					type: "message", id: "tmux-final",
+					message: { role: "assistant", content: [{ type: "text", text: PLAN }] },
+				});
+				idle = true;
+			});
+		};
+		await command(loaded, "execute-plan-tmux")("run validation", loaded.ctx);
+		await waitForTimers();
+		assert.match(loaded.sent[0]?.content ?? "", /Additional instructions for the plan: run validation$/);
+		assert.equal(loaded.ctx.newSessionCalls.length, 1);
+		const state = loaded.ctx.sessionManager.entries.at(-1)?.data;
+		assert.equal(state.mode, "build");
+		assert.equal(state.profile, "openrouterHybrid");
+		assert.deepEqual(state.modelMap, MODEL_PROFILES.openrouterHybrid);
+		assert.notEqual(state.modelMap, MODEL_PROFILES.openrouterHybrid);
+		assert.deepEqual(loaded.ctx.replacementCommands, ["/build"]);
+		assert.equal(loaded.ctx.replacementPrompts.length, 1);
+		const prompt = loaded.ctx.replacementPrompts[0];
+		const [routing, plan] = prompt.split("## Plan\n\n");
+		assert.equal(plan, PLAN);
+		assert.match(routing, /^This build session must perform the tmux handoff\./);
+		assert.match(routing, /No target worktree, handoff document, or tmux window has been prepared/);
+		assert.match(routing, /Read and follow the tmux-handoff skill/);
+		assert.match(routing, /Do not implement the enclosed plan locally/);
+		assert.match(routing, /Only the receiving tmux session implements/);
+		assert.match(routing, /If handoff is blocked, report the blocker/);
+		assert.match(routing, /Give the receiver the implementation plan and any additional instructions, not these routing instructions/);
+		assert.match(routing, /workspace setup and window creation are already handled/);
+		assert.match(routing, /Additional instructions: run validation/);
+		assert.doesNotMatch(prompt, /Execute this plan\./);
+		assert.doesNotMatch(prompt, /github-open-pr or bitbucket-open-pr/);
+	});
+
 	it("adds PR instructions only for /execute-plan-pr", async () => {
 		const loaded = await loadBuildPlanExtension();
 		let idle = true;
