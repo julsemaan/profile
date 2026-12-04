@@ -12,6 +12,14 @@ When writing documentation, keep a balanced level of detail. I feel agents often
 
 When you are writing pull request comments, always sign messages with "Written by Julien's agent" so that it is clear that you authored this message.
 
+## Trigger: plainly
+
+When I say "plainly", rewrite your previous explanation so I can understand the issue and make an informed decision.
+
+Use direct language, not AI-isms or vague abstractions. Explain what is happening, why it matters, and use a concrete example when helpful.
+
+Don't just shorten the answer. Make the reasoning easier to follow.
+
 ## MCP in the sandbox
 
 The sandbox has a headless Chromium behind the `playwright` MCP server. Use it to verify pages you build, take screenshots, and read DOM, console, or network output. Search the `mcp` tool for its tools when they are not loaded yet.
@@ -43,6 +51,10 @@ When trying to access pages hosted on Confluence, use the `bitbucket` MCP server
 ## Commit messages
 
 When you write commit messages for me, write a one-line commit message following the Conventional Commits standard.
+
+## Writing skills
+
+When you write skills, keep it concise and only to what is essential. Avoid over-explaining, keep it simple and rely on the intelligence of the consumer of the skill.
 
 # Writing code
 
