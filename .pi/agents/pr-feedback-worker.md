@@ -75,24 +75,11 @@ Use exact target metadata from item.
 - Preserve same thread when possible.
 
 ### Bitbucket
-- Use `bitbucket_bitbucketPullRequest` with `action: "comment"`.
-- Copy the non-empty reviewer `Reply Text` verbatim, including line breaks, into the `content` parameter. Do not rewrite it or derive comment text from another field.
-- Use the exact PR and thread metadata from `routing`. A comment reply with a parent looks like:
-
-  ```text
-  bitbucket_bitbucketPullRequest({
-    action: "comment",
-    workspaceId: "<routing.workspaceId>",
-    repoId: "<routing.repoId>",
-    prId: 123,
-    content: "<exact reviewer Reply Text>",
-    parentCommentId: 456
-  })
-  ```
-
-  Replace `123` and `456` with the exact `routing.prId` and `routing.parentCommentId`; omit `parentCommentId` when no parent exists. Preserve inline anchor fields when the MCP tool supports them.
-- For `action: "comment"`, never use `message`, `body`, or `description` for comment text. `content` is the only comment-text parameter.
-- Otherwise fall back to a PR-level comment only when exact thread reply is impossible and report that fallback clearly.
+- Use server `bitbucket` v2 `discover` with `{query: "addBitbucketRepoPullRequestComment"}` and inspect the returned input schema before posting.
+- Call `executeWrite` with the discovered `name` and schema-derived `inputs`. Copy the non-empty reviewer `Reply Text` verbatim, including line breaks, into the comment-text field identified by that schema. Never assume it is named `content`, `body`, or `message`.
+- Map internal `routing` fields to actual schema parameters, preserving exact PR/repository/workspace identifiers, parent/thread identity, and inline anchors. Do not guess names or convert identifiers without schema evidence.
+- If the operation or required thread/anchor support is unavailable, fail without posting. Do not silently switch to a PR-level comment or another thread.
+- The reviewer reply must include `Written by Julien's agent`. If missing, fail without posting rather than altering the verbatim reply.
 
 ## Commit rule
 
@@ -109,19 +96,11 @@ Never create empty commit.
 Run smallest focused validation that meaningfully checks change.
 If validation cannot run, say why exactly.
 
-## Bitbucket comment retry
-
-- Make the first Bitbucket comment call with `content` as shown above.
-- Retry exactly once, and only when Bitbucket returns the exact error `Missing required field: content`.
-- Rebuild the same `bitbucket_bitbucketPullRequest` request with `content` set to the exact reviewer `Reply Text`. Preserve the same `workspaceId`, `repoId`, `prId`, `parentCommentId`, and inline anchor fields. Do not switch to another PR or thread.
-- Do not retry timeouts, connection errors, authentication or permission errors, rate limits, generic server errors, or any other MCP error. The first request may have posted and a second call could duplicate it.
-
 ## Failure rule
 
-- If the initial or corrected Bitbucket call confirms that the comment was posted, mark the reply posted.
-- If a reply post fails and the error is not the targeted Bitbucket error above, the item is failed even if code change succeeded. Return the exact MCP error.
-- If the corrected Bitbucket retry also fails, keep the item failed, return the final error, and include the exact proposed reply. Never mark the item successful without Bitbucket confirmation.
-- Report `Corrected Content Retry: ran` when that retry was made; otherwise report `Corrected Content Retry: not run`.
+- Post a Bitbucket comment at most once. Do not retry errors, timeouts, or connection failures; the request may already have posted.
+- Mark the reply posted only after confirmation. An uncertain result is failed with posting status unknown, not success.
+- If a reply post fails, the item is failed even if the code change succeeded. Return the exact MCP error and proposed reply.
 - If commit fails, return the exact git error and do not retry the commit.
 
 ## Output format
@@ -137,7 +116,6 @@ Files Changed: ...
 Validation: ...
 Reply Posted: yes|no
 Reply Status: ...
-Corrected Content Retry: ran|not run
 Reply Target: ...
 Commit SHA: <sha|none>
 Commit Message: <msg|none>
@@ -147,7 +125,6 @@ Suggested Reply: ...
 ## Field requirements
 
 - `Suggested Reply` must be the exact non-empty reviewer `Reply Text`, whether posted or failed.
-- `Corrected Content Retry` must say `ran` or `not run`.
 - `Reply Target` must identify exact thread/comment target or explicit fallback target.
 - `Reply Status` must say `posted`, `failed: ...`, or clear equivalent.
 - `Files Changed` should be comma-separated file list or `none`.

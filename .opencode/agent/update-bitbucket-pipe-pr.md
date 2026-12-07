@@ -38,8 +38,8 @@ Pick a short unique branch name starting with the given branch prefix.
 5. Find all files referencing the pipe name in the new image reference and update them to the new value
 6. Commit the change with a reasonable message
 7. Push the branch: `git push origin <branch>`
-8. Use the `bitbucket` MCP tool to create a pull request:
-   - `bitbucket_bitbucketPullRequest` with action `create`
+8. Use server `bitbucket` v2 `discover` with `{query: "listBitbucketRepoPullRequests"}`. Inspect the returned schema and call `executeRead` with the discovered `name` and schema-derived `inputs` to check for an open PR on the exact source branch. Complete pagination or local filtering as supported. Stop on lookup failure, never treat it as no matches. If a match exists, report its URL and skip creation.
+9. Discover `createBitbucketRepoPullRequest`, inspect its returned input schema, and use `executeWrite` with the discovered `name` and schema-derived `inputs`. Never guess parameters. Stop if required fields cannot be expressed; set close-source-branch where supported. Do not retry a failed or uncertain create.
    - Workspace: the workspace
    - Repo: the repository slug
    - Source branch: the branch you just pushed

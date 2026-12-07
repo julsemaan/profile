@@ -181,7 +181,7 @@
     },
     "bitbucket": {
       "type": "remote",
-      "url": "https://mcp.atlassian.com/v1/mcp",
+      "url": "https://mcp.atlassian.com/v2/mcp",
       "headers": {
         "Authorization": "Basic {env:BB_MCP_TOKEN}"
       }

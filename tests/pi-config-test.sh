@@ -215,4 +215,22 @@ else
 fi
 assert_contains "profile install invokes policy deployment" "$(<"$install_file")" "install_pi_buildkit_apparmor \"\$d\""
 
+# Atlassian v2 keeps each client's Basic-auth interpolation.
+if node - "$REPO_ROOT" <<'NODE'
+const fs = require('fs');
+const root = process.argv[2];
+for (const [file, key, auth] of [
+  ['.pi/mcp.json', 'mcpServers', 'Basic $env:BB_MCP_TOKEN'],
+  ['.opencode/opencode.json', 'mcp', 'Basic {env:BB_MCP_TOKEN}'],
+]) {
+  const server = JSON.parse(fs.readFileSync(root + '/' + file, 'utf8'))[key].bitbucket;
+  if (server.url !== 'https://mcp.atlassian.com/v2/mcp' || server.headers.Authorization !== auth) process.exit(1);
+}
+NODE
+then
+  test_pass "Atlassian clients use v2 and preserve Basic auth"
+else
+  test_fail "Atlassian clients use v2 and preserve Basic auth" "endpoint or auth changed"
+fi
+
 test_summary
