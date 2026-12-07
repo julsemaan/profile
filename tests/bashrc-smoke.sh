@@ -567,6 +567,74 @@ _result=$(_run_interactive "$FIXTURES_DIR" '
 assert_match "genCommitMsg exits zero with keyword in message" "RC=0" "$_result"
 assert_match "genCommitMsg returns message unchanged" "MSG=fix: handle error response" "$_result"
 
+# Inspect attachments during invocation, before genCommitMsg removes them.
+_result=$(_run_interactive "$FIXTURES_DIR" '
+  echo "source '"$LOADER"'" > "$HOME/.bashrc"
+  source "$HOME/.bashrc"
+  mkdir "$HOME/repo"
+  cd "$HOME/repo" || exit 1
+  git init >/dev/null 2>&1
+  function pi-unleashed-safely {
+    local arg
+    for arg in "$@"; do
+      case "$arg" in
+      @*) cp "${arg#@}" "$HOME/attachment" ;;
+      esac
+    done
+    echo "fix: handle error response"
+  }
+  for scenario in small exact oversized long; do
+    printf "change\n" > file.txt
+    git add file.txt
+    if [ "$scenario" != small ]; then
+      size=$(git diff --staged | wc -c)
+      padding=$((122880 - size))
+      [ "$scenario" = exact ] || padding=$((padding + 1000))
+      if [ "$scenario" = oversized ]; then
+        head -c "$padding" /dev/zero | tr "\0" "\n" > file.txt
+      else
+        head -c "$padding" /dev/zero | tr "\0" x > file.txt
+      fi
+      printf "change\n" >> file.txt
+      git add file.txt
+    fi
+    git diff --staged > "$HOME/expected"
+    msg=$(genCommitMsg test-model 2> "$HOME/warning")
+    rc=$?
+    [ "$rc" = 0 ] && [ "$msg" = "fix: handle error response" ] && echo "${scenario}_MESSAGE_OK"
+    compgen -G ".gen_commit_msg.*.diff" >/dev/null || echo "${scenario}_CLEANUP_OK"
+    if [ "$scenario" = small ] || [ "$scenario" = exact ]; then
+      cmp -s "$HOME/expected" "$HOME/attachment" && echo "${scenario}_UNCHANGED_OK"
+      [ ! -s "$HOME/warning" ] && echo "${scenario}_NO_WARNING_OK"
+      if [ "$scenario" = exact ]; then
+        [ "$(wc -c < "$HOME/attachment")" -eq 122880 ] && echo "exact_SIZE_OK"
+      fi
+    else
+      size=$(wc -c < "$HOME/attachment")
+      [ "$size" -le 122880 ] && echo "${scenario}_CAP_OK"
+      tail -n 1 "$HOME/attachment" | grep -q "remaining changes omitted" && echo "${scenario}_NOTICE_OK"
+      grep -q "truncated" "$HOME/warning" && echo "${scenario}_WARNING_OK"
+      head -c 122000 "$HOME/expected" > "$HOME/prefix"
+      head -c 122000 "$HOME/attachment" | cmp -s "$HOME/prefix" - && echo "${scenario}_PREFIX_OK"
+    fi
+  done
+')
+for scenario in small exact oversized long; do
+  assert_match "$scenario diff produces clean message output" "${scenario}_MESSAGE_OK" "$_result"
+  assert_match "$scenario diff temporary attachment is removed" "${scenario}_CLEANUP_OK" "$_result"
+done
+for scenario in small exact; do
+  assert_match "$scenario diff attachment remains byte-for-byte unchanged" "${scenario}_UNCHANGED_OK" "$_result"
+  assert_match "$scenario diff emits no warning" "${scenario}_NO_WARNING_OK" "$_result"
+done
+assert_match "boundary diff is exactly 122880 bytes" "exact_SIZE_OK" "$_result"
+for scenario in oversized long; do
+  assert_match "$scenario diff attachment respects byte cap" "${scenario}_CAP_OK" "$_result"
+  assert_match "$scenario diff attachment includes omission notice" "${scenario}_NOTICE_OK" "$_result"
+  assert_match "$scenario diff warns on stderr" "${scenario}_WARNING_OK" "$_result"
+  assert_match "$scenario diff retains its prefix" "${scenario}_PREFIX_OK" "$_result"
+done
+
 # Test klogs_deploy usage
 _result=$(_run_interactive "$FIXTURES_DIR" '
   echo "source '"$LOADER"'" > "$HOME/.bashrc"
