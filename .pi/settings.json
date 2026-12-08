@@ -23,7 +23,14 @@
     "npm:agent-status-pi@0.1.33",
     "npm:pi-claude-bridge",
     "npm:@tintinweb/pi-subagents@0.26.3",
-    "https://github.com/DietrichGebert/ponytail@v4.7.0"
+    "https://github.com/DietrichGebert/ponytail@v4.7.0",
+    {
+      "source": "https://github.com/anthropics/skills",
+      "skills": ["skills/frontend-design"],
+      "extensions": [],
+      "prompts": [],
+      "themes": []
+    }
   ],
   "theme": "dark"
 }
