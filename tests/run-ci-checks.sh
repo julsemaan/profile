@@ -23,14 +23,14 @@ run_check "ghostty config" bash tests/ghostty-config-test.sh
 run_check "port-forward" bash tests/port-forward-test.sh
 
 if command -v shellcheck >/dev/null 2>&1; then
-  run_check "shellcheck" shellcheck -x profile/.bashrc_append profile/gwt profile/bashrc.d/*.bash profile/pi-unleashed-safely.sh tests/bashrc-smoke.sh tests/gwt-test.sh tests/pi-unleashed-safely-test.sh tests/lib/assert.sh
+  run_check "shellcheck" shellcheck -x profile/.bashrc_append profile/gwt profile/bashrc.d/*.bash profile/pi-unleashed-safely.sh tests/*.sh tests/lib/*.sh
 else
   echo "FAIL: shellcheck not installed — install it to proceed" >&2
   failures=$((failures + 1))
 fi
 
 if command -v shfmt >/dev/null 2>&1; then
-  run_check "shfmt" shfmt -i 2 -d profile/.bashrc_append profile/gwt profile/bashrc.d/*.bash profile/pi-unleashed-safely.sh tests/bashrc-smoke.sh tests/gwt-test.sh tests/pi-unleashed-safely-test.sh tests/lib/assert.sh
+  run_check "shfmt" shfmt -i 2 -d profile/.bashrc_append profile/gwt profile/bashrc.d/*.bash profile/pi-unleashed-safely.sh tests/*.sh tests/lib/*.sh
 else
   echo "FAIL: shfmt not installed — install it to proceed" >&2
   failures=$((failures + 1))
