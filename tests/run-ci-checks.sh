@@ -16,6 +16,7 @@ run_check "bash -n" bash -n install setup profile/.bashrc_append profile/gwt pro
 run_check "function syntax" bash tests/check-function-syntax.sh
 run_check "smoke tests" bash tests/bashrc-smoke.sh
 run_check "tmux-equalize-row" bash tests/tmux-equalize-row-test.sh
+run_check "tmux handoff" python3 tests/tmux-handoff-test.py
 run_check "gwt" bash tests/gwt-test.sh
 run_check "pi-unleashed-safely" bash tests/pi-unleashed-safely-test.sh
 run_check "pi config" bash tests/pi-config-test.sh

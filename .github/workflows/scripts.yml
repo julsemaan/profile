@@ -18,6 +18,7 @@ on:
       - "tests/check-function-syntax.sh"
       - "tests/run-ci-checks.sh"
       - ".pi/settings.json"
+      - ".pi/skills/tmux-handoff/**"
       - ".github/workflows/scripts.yml"
   pull_request:
     branches:
@@ -36,6 +37,7 @@ on:
       - "tests/check-function-syntax.sh"
       - "tests/run-ci-checks.sh"
       - ".pi/settings.json"
+      - ".pi/skills/tmux-handoff/**"
       - ".github/workflows/scripts.yml"
   workflow_dispatch:
 
@@ -85,6 +87,8 @@ jobs:
         run: bash tests/pi-unleashed-safely-test.sh
       - name: Run pi config tests
         run: bash tests/pi-config-test.sh
+      - name: Run tmux handoff tests
+        run: python3 tests/tmux-handoff-test.py
       - name: Run port-forward tests
         run: bash tests/port-forward-test.sh
 
