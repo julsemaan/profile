@@ -87,3 +87,5 @@ When you select models, follow these rules.
 
 Look at Github Actions and Bitbucket pipelines that would run on your changes and verify locally that the CI will pass. This means passing tests, lint and other verifications you can do locally.
 
+Do those checks using a background subagent and open the PR or push your changes so that they land ASAP. If the background checks fail, then address them but don't stop yourself from pushing.
+
