@@ -83,3 +83,7 @@ When you select models, follow these rules.
 - When working on UI or anything that requires taste, prefer using models from `claude-bridge` when available.
 - For anything else, prefer models from the current model profile.
 
+## Handling CI
+
+Look at Github Actions and Bitbucket pipelines that would run on your changes and verify locally that the CI will pass. This means passing tests, lint and other verifications you can do locally.
+
