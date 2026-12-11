@@ -56,6 +56,10 @@ When you write commit messages for me, write a one-line commit message following
 
 When you write skills, keep it concise and only to what is essential. Avoid over-explaining, keep it simple and rely on the intelligence of the consumer of the skill.
 
+## Long tasks
+
+When performing long tasks, prefer background subagents so that I can still interact with the main agent.
+
 # Writing code
 
 When writing code, make sure to create necessary abstractions when dealing with larger codebases. For one-offs, keep code simpler.
