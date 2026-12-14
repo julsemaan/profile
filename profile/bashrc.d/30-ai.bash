@@ -24,6 +24,14 @@ function genCommitMsg {
   local tmp="$repo_root/.gen_commit_msg.$$.diff"
   git diff --staged >"$tmp"
 
+  local diff_limit=122880
+  if [ "$(wc -c <"$tmp")" -gt "$diff_limit" ]; then
+    local notice=$'\n[Diff truncated: remaining changes omitted.]\n'
+    truncate -s "$((diff_limit - ${#notice}))" "$tmp"
+    printf '%s' "$notice" >>"$tmp"
+    echo "genCommitMsg: staged diff truncated to 120 KiB; remaining changes omitted" >&2
+  fi
+
   local pi_run
   if [ -f "$repo_root/profile/pi-unleashed-safely.sh" ]; then
     pi_run="$repo_root/profile/pi-unleashed-safely.sh --dev"

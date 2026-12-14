@@ -24,7 +24,14 @@
     "npm:pi-claude-bridge",
     "./packages/ssh-paste-image",
     "npm:@tintinweb/pi-subagents@0.26.3",
-    "https://github.com/DietrichGebert/ponytail@v4.7.0"
+    "https://github.com/DietrichGebert/ponytail@v4.7.0",
+    {
+      "source": "https://github.com/anthropics/skills",
+      "skills": ["skills/frontend-design"],
+      "extensions": [],
+      "prompts": [],
+      "themes": []
+    }
   ],
   "theme": "dark"
 }

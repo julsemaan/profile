@@ -56,6 +56,10 @@ When you write commit messages for me, write a one-line commit message following
 
 When you write skills, keep it concise and only to what is essential. Avoid over-explaining, keep it simple and rely on the intelligence of the consumer of the skill.
 
+## Long tasks
+
+When performing long tasks, prefer background subagents so that I can still interact with the main agent.
+
 # Writing code
 
 When writing code, make sure to create necessary abstractions when dealing with larger codebases. For one-offs, keep code simpler.
@@ -82,4 +86,10 @@ When you select models, follow these rules.
 - If you're looking for cross-model or cross-provider reviews, prefer `claude-bridge` if is is configured and authenticated.
 - When working on UI or anything that requires taste, prefer using models from `claude-bridge` when available.
 - For anything else, prefer models from the current model profile.
+
+## Handling CI
+
+Look at Github Actions and Bitbucket pipelines that would run on your changes and verify locally that the CI will pass. This means passing tests, lint and other verifications you can do locally.
+
+Do those checks using a background subagent and open the PR or push your changes so that they land ASAP. If the background checks fail, then address them but don't stop yourself from pushing.
 

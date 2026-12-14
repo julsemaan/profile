@@ -21,7 +21,7 @@ Use only local Git commands and the Bitbucket MCP tools. Do not use `gh`, GitHub
 
 Run these checks before duplicate detection:
 
-1. Commit and push changes before proceeding if necessary.
+1. Commit changes if necessary. Do not push until the duplicate check succeeds.
 2. Require a named branch from `git branch --show-current`.
 3. Never create or switch branches. Work only on the current branch.
 4. Select the push remote from the current branch's upstream when available; otherwise use `origin`. Fail if that remote does not exist.
@@ -40,19 +40,9 @@ Run these checks before duplicate detection:
 
 ## Prevent duplicate PRs
 
-After `workspace`, `repo`, `base`, and `head` are known, list open pull requests on Bitbucket before continuing:
+After `workspace`, `repo`, `base`, and `head` are known, use server `bitbucket` v2 `discover` with `{query: "listBitbucketRepoPullRequests"}`. Inspect its returned input schema, then call `executeRead` with `name` and schema-derived `inputs`. Use optional wrapper fields such as `cloudId` only as required by returned schemas. Never guess operation parameter names.
 
-```text
-bitbucket_bitbucketPullRequest({
-  action: "list",
-  workspaceId: "<workspace>",
-  repoId: "<repo>",
-  state: "OPEN",
-  q: "source.branch.name=\"<head>\""
-})
-```
-
-If this request returns `Bad Request`, retry exactly once with the normalized query above, using only `state` and `q`; do not add pagination. Stop and report the exact error if retry fails. Stop on any other request failure too. This pre-push duplicate check must succeed; never treat a failed request as no matches.
+List open PRs for the exact repository and source branch. Use schema-supported filters or filter returned records locally, following pagination until the lookup is complete. Stop on discovery, schema, or read failure and report the exact error. An unavailable operation is a blocker, not an empty result. Do not use `?tools=all` as a workaround. This pre-push duplicate check must succeed; never treat a failed request as no matches.
 
 If any matching pull request exists, print its URL (and title when available) and stop. Continue toward push only after a successful duplicate check. Do not push or create another pull request.
 
@@ -86,20 +76,8 @@ There is no preview, confirmation, or `question` call. Proceed directly:
    ```
 
    If push fails, report the exact error and stop. Do not call the create tool or retry.
-2. Recheck for an existing open pull request with the same `state` and `q`, applying the same one-`Bad Request` retry rule and omitting pagination. If one now exists, report its URL and stop without creating a duplicate. If either request fails, report the exact error and stop. Create only after a successful post-push duplicate check.
-3. Call `bitbucket_bitbucketPullRequest` with:
-
-   ```text
-   {
-     action: "create",
-     workspaceId: "<workspace>",
-     repoId: "<repo>",
-     title: "<title>",
-     description: "<description>",
-     sourceBranch: "<head>",
-     targetBranch: "<base>"
-   }
-   ```
+2. Repeat the same schema-verified duplicate lookup after pushing. If a match exists, report its URL and stop. On any lookup failure, report the exact error and stop. Create only after a successful, complete post-push duplicate check.
+3. Discover `createBitbucketRepoPullRequest` and inspect its returned input schema. Use `executeWrite` with the discovered `name` and schema-derived `inputs` for the exact workspace/repository, generated title and description, source `head`, and target `base`. Stop if the schema cannot express these requirements. Do not retry a failed or uncertain create.
 
 ## Report result
 

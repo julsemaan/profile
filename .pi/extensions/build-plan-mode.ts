@@ -67,6 +67,7 @@ const FINISH_PLAN_PARAMS = Type.Object({
 });
 
 type ExecutePlanOptions = {
+	tmux?: boolean;
 	pr?: boolean;
 	automatic?: boolean;
 };
@@ -110,10 +111,12 @@ function getLastAssistantEntry(ctx: ExtensionContext): { id: string; text: strin
 	return undefined;
 }
 
-function buildExecutionPrompt(plan: string, extraInstructions?: string): string {
+function buildExecutionPrompt(plan: string, extraInstructions?: string, options: ExecutePlanOptions = {}): string {
 	const extra = extraInstructions?.trim();
 	return [
-		"Execute this plan.",
+		options.tmux
+			? "This build session must perform the tmux handoff. No target worktree, handoff document, or tmux window has been prepared by this command. Read and follow the tmux-handoff skill. Do not implement the enclosed plan locally. Only the receiving tmux session implements it. If handoff is blocked, report the blocker rather than falling back to local implementation. Give the receiver the implementation plan and any additional instructions, not these routing instructions. Tell the receiver that workspace setup and window creation are already handled, as required by the skill, so it does not repeat the handoff."
+			: "Execute this plan.",
 		"You only have the plan below, not the prior planning conversation.",
 		extra ? `Additional instructions: ${extra}` : undefined,
 		"## Plan",
@@ -683,7 +686,7 @@ export default function buildPlanMode(pi: ExtensionAPI) {
 			: options.automatic
 				? AUTO_BUILD_EXECUTION_INSTRUCTIONS
 				: args;
-		const executionPrompt = buildExecutionPrompt(plan, extraInstructions);
+		const executionPrompt = buildExecutionPrompt(plan, extraInstructions, options);
 		const ui = ctx.ui;
 		const parentSession = ctx.sessionManager.getSessionFile();
 		let result: { cancelled: boolean };
@@ -867,6 +870,18 @@ export default function buildPlanMode(pi: ExtensionAPI) {
 			}
 
 			await finalizeAndHandoff(args, ctx);
+		},
+	});
+
+	pi.registerCommand("execute-plan-tmux", {
+		description: "Finalize current plan, then start a fresh build session to perform a tmux handoff",
+		handler: async (args, ctx) => {
+			if (!ctx.isIdle()) {
+				ctx.ui.notify("Wait for the current turn to finish before executing the plan.", "warning");
+				return;
+			}
+
+			await finalizeAndHandoff(args, ctx, { tmux: true });
 		},
 	});
 

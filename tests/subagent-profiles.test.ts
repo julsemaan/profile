@@ -26,11 +26,31 @@ it("allows native MCP calls only for the servers each restricted agent needs", (
   const tools = content.match(/^tools: (.+)$/m)![1].split(", ");
   assert.deepEqual(tools.filter(t => t.startsWith("mcp__")), servers.map(s => `mcp__${s}__*`), agent);
   assert.ok(tools.includes("ext:todo/todo"), agent);
+  assert.ok(tools.includes("ext:pi-mcp-adapter/mcp"), agent);
  }
  const analyzer = readFileSync(".pi/agents/pr-feedback-analyzer.md", "utf8");
  assert.doesNotMatch(analyzer.match(/^tools: (.+)$/m)![1], /\b(read|write|edit|bash)\b/);
  const reviewer = readFileSync(".pi/agents/pr-feedback-reviewer.md", "utf8");
  assert.equal(reviewer.match(/^tools: (.+)$/m)![1], "read, grep, find, ls, ext:todo/todo");
+});
+
+it("uses v2 discovery instead of legacy Bitbucket payloads", () => {
+ for (const file of [
+  ".pi/skills/bitbucket-open-pr/SKILL.md",
+  ".pi/skills/pr-feedback/SKILL.md",
+  ".pi/agents/pr-feedback-analyzer.md",
+  ".pi/agents/pr-feedback-worker.md",
+  ".opencode/agent/bitbucket-pr-review.md",
+  ".opencode/agent/update-bitbucket-pipe-pr.md",
+ ]) {
+  const content = readFileSync(file, "utf8");
+  assert.doesNotMatch(content, /bitbucket_bitbucketPullRequest|bitbucket_bitbucketRepoContent|Corrected Content Retry/, file);
+  assert.match(content, /discover/, file);
+  assert.match(content, /schema/i, file);
+  if (file.endsWith("pr-feedback-worker.md") || file.endsWith("bitbucket-pr-review.md")) {
+   assert.ok(content.includes("`Written by Julien's agent`"), file);
+  }
+ }
 });
 
 it("advertises live native Agent routing with explicit thinking and project precedence without tool interception", async () => {

@@ -43,7 +43,7 @@ Else resolve from the current branch:
 3. Read fetch and push URLs. Require the same repo and a host allowed by the matching open-pr skill (`github.com`; `bitbucket.org` or `ssh.bitbucket.org`). Parse owner and repo, or workspace and repo, strip one trailing `.git`, reusing the `github-open-pr` and `bitbucket-open-pr` URL rules. Head is the branch name.
 4. Look up the open PR for that head:
    - GitHub: `github_list_pull_requests` with state open, head `owner:branch`, `perPage 100`, small fields for number, title, url, head, base.
-   - Bitbucket: `bitbucket_bitbucketPullRequest` with action list, state OPEN, query on source branch name. Keep the single retry on `Bad Request` from the `bitbucket-open-pr` skill.
+   - Bitbucket: use server `bitbucket` v2 `discover` with `{query: "listBitbucketRepoPullRequests"}`, inspect the returned input schema, then use `executeRead` with the discovered `name` and schema-derived `inputs`. Follow the complete open-PR/source-branch lookup in `bitbucket-open-pr`, including pagination or local filtering as supported. Stop on discovery or lookup failure, never interpret it as zero matches.
 5. One match means use its URL. Zero matches means fail with no open PR for this branch. Several matches means fail listing the candidate URLs. The user re-runs with an explicit URL in those cases.
 
 ### 1. Parse and validate PR URL

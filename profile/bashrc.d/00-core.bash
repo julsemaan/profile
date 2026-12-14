@@ -82,6 +82,57 @@ function jprofile_path_prepend {
   esac
 }
 
+# Usage: killport 3000. Send SIGTERM to Linux TCP listeners on that port.
+function killport {
+  local port sockets proto _recv _send address _remote state process _rest pid
+  local found=0 unavailable=0 failed=0
+  local -a pids=()
+  local -A seen=()
+  if [[ $# -ne 1 || ! $1 =~ ^0*([1-9][0-9]{0,4})$ ]]; then
+    echo "usage: killport <port 1-65535>" >&2
+    return 2
+  fi
+  port=${BASH_REMATCH[1]}
+  if ((port > 65535)); then
+    echo "usage: killport <port 1-65535>" >&2
+    return 2
+  fi
+  if ! command -v netstat >/dev/null 2>&1; then
+    echo "killport: netstat is required" >&2
+    return 1
+  fi
+  if ! sockets=$(netstat -lntp); then
+    echo "killport: netstat lookup failed" >&2
+    return 1
+  fi
+  while read -r proto _recv _send address _remote state process _rest; do
+    [[ $proto == tcp || $proto == tcp6 ]] || continue
+    [[ $state == LISTEN && ${address##*:} == "$port" ]] || continue
+    found=1
+    if [[ ! $process =~ ^([1-9][0-9]*)/ ]]; then
+      unavailable=1
+      continue
+    fi
+    pid=${BASH_REMATCH[1]}
+    if [[ ! ${seen[$pid]:-} ]]; then
+      pids+=("$pid")
+      seen[$pid]=1
+    fi
+  done <<<"$sockets"
+  if ((!found)); then
+    echo "killport: no TCP listener on port $port" >&2
+    return 1
+  fi
+  if ((unavailable)); then
+    echo "killport: process IDs unavailable for port $port, check permissions" >&2
+    return 1
+  fi
+  for pid in "${pids[@]}"; do
+    kill "$pid" || failed=1
+  done
+  return "$failed"
+}
+
 # Restart a command forever, 5s after each exit. Ctrl-C stops it.
 # Usage: stayin-alive make port-forward STACK=grafana LOCAL_PORT=19090
 function stayin-alive {

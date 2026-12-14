@@ -118,6 +118,7 @@ _result=$(_run_interactive "$FIXTURES_DIR" '
   declare -F add_alias >/dev/null && echo "__FN_add_alias__"
   declare -F jprofile_path_prepend >/dev/null && echo "__FN_jprofile_path_prepend__"
   declare -F stayin-alive >/dev/null && echo "__FN_stayin_alive__"
+  declare -F killport >/dev/null && echo "__FN_killport__"
 
   # Check key aliases
   alias gpush >/dev/null 2>&1 && echo "__AL_gpush__"
@@ -165,6 +166,7 @@ assert_match "gcoto-free is removed" "__NO_FN_gcoto_free__" "$_result"
 assert_match "add_alias exists" "__FN_add_alias__" "$_result"
 assert_match "jprofile_path_prepend exists" "__FN_jprofile_path_prepend__" "$_result"
 assert_match "stayin-alive exists" "__FN_stayin_alive__" "$_result"
+assert_match "killport exists" "__FN_killport__" "$_result"
 
 assert_match "gpush alias" "__AL_gpush__" "$_result"
 assert_match "gs alias" "__AL_gs__" "$_result"
@@ -411,6 +413,91 @@ assert_match "gpoh rejects paths outside a repository" "GPOH_NO_REPO_OK" "$_resu
 echo ""
 echo "=== Scenario 4: Helper command sanity ==="
 
+# Mock both commands so these checks never signal real processes.
+_result=$(_run_interactive "" '
+  source "'"$LOADER"'"
+  function netstat {
+    echo "NETSTAT=$*" >> "$HOME/calls"
+    printf "%s\n" "$rows"
+    if [ "$lookup_rc" != 0 ]; then echo "lookup denied" >&2; fi
+    return "$lookup_rc"
+  }
+  function kill {
+    echo "KILL=$*" >> "$HOME/calls"
+    if [ "$kill_rc" = mixed ]; then
+      [ "$1" != 456 ] && return 0
+      echo "signal denied" >&2
+      return 1
+    fi
+    if [ "$kill_rc" != 0 ]; then echo "signal denied" >&2; fi
+    return "$kill_rc"
+  }
+  lookup_rc=0 kill_rc=0
+  rows="tcp 0 0 0.0.0.0:3000 0.0.0.0:* LISTEN 123/node
+ tcp6 0 0 :::3000 :::* LISTEN 123/node
+ tcp6 0 0 ::1:3000 :::* LISTEN 456/node
+ tcp 0 0 0.0.0.0:13000 0.0.0.0:* LISTEN 789/node
+ tcp 0 0 0.0.0.0:4000 127.0.0.1:3000 LISTEN 987/node"
+  killport 3000; echo "SUCCESS_RC=$?"
+  printf -v expected "NETSTAT=-lntp\nKILL=123\nKILL=456"
+  [[ $(< "$HOME/calls") == "$expected" ]] && echo "EXACT_COMMANDS_OK"
+  for port in 1 65535 03000; do
+    rows="tcp 0 0 0.0.0.0:$((10#$port)) 0.0.0.0:* LISTEN 123/node"
+    killport "$port"; echo "VALID_${port}_RC=$?"
+  done
+  : > "$HOME/calls"
+  for args in "" "3000 4000" 0 65536 -1 abc 3.5 999999999999999999999999999999; do
+    read -ra argv <<< "$args"
+    killport "${argv[@]}" 2>&1; echo "INVALID_RC=$?"
+  done
+  [ ! -s "$HOME/calls" ] && echo "INVALID_NO_COMMANDS"
+  for scenario in none hidden zero negative malformed mixed lookup kill partial; do
+    : > "$HOME/calls"
+    lookup_rc=0 kill_rc=0
+    rows="tcp 0 0 0.0.0.0:3000 0.0.0.0:* LISTEN 123/node"
+    case "$scenario" in
+      none) rows="tcp 0 0 0.0.0.0:13000 127.0.0.1:3000 LISTEN 789/node" ;;
+      hidden) rows="${rows%123/node}-" ;;
+      zero) rows="${rows%123/node}0/node" ;;
+      negative) rows="${rows%123/node}-123/node" ;;
+      malformed) rows="${rows%123/node}123x/node" ;;
+      mixed) rows="$rows
+ tcp6 0 0 :::3000 :::* LISTEN -" ;;
+      lookup) lookup_rc=1 ;;
+      kill) kill_rc=1 ;;
+      partial) kill_rc=mixed; rows="$rows
+ tcp6 0 0 :::3000 :::* LISTEN 456/node" ;;
+    esac
+    output=$(killport 3000 2>&1); rc=$?
+    [ "$rc" != 0 ] && [ -n "$output" ] && echo "${scenario}_ERROR_OK"
+    printf "%s\n" "$output"
+    if [[ $scenario != kill && $scenario != partial ]]; then
+      ! grep -q "KILL=" "$HOME/calls" && echo "${scenario}_NO_KILL"
+    fi
+  done
+  unset -f netstat
+  PATH=/nonexistent
+  output=$(killport 3000 2>&1); rc=$?
+  [ "$rc" != 0 ] && [ -n "$output" ] && echo "MISSING_NETSTAT_OK"
+  printf "%s\n" "$output"
+')
+assert_match "killport succeeds" "SUCCESS_RC=0" "$_result"
+assert_match "killport uses netstat -lntp and signals only unique local listener PIDs" "EXACT_COMMANDS_OK" "$_result"
+assert_not_match "killport rejects invalid arguments" "INVALID_RC=0" "$_result"
+assert_match "invalid input runs no commands" "INVALID_NO_COMMANDS" "$_result"
+for port in 1 65535 03000; do
+  assert_match "killport accepts port $port" "VALID_${port}_RC=0" "$_result"
+done
+for scenario in none hidden zero negative malformed mixed lookup kill partial; do
+  assert_match "killport reports $scenario failure" "${scenario}_ERROR_OK" "$_result"
+  if [[ $scenario != kill && $scenario != partial ]]; then
+    assert_match "killport avoids signals on $scenario failure" "${scenario}_NO_KILL" "$_result"
+  fi
+done
+assert_match "killport preserves lookup diagnostics" "lookup denied" "$_result"
+assert_match "killport preserves kill diagnostics" "signal denied" "$_result"
+assert_match "killport reports missing netstat" "MISSING_NETSTAT_OK" "$_result"
+
 # Test gchjira error paths
 _result=$(_run_interactive "" '
   echo "source '"$LOADER"'" > "$HOME/.bashrc"
@@ -566,6 +653,74 @@ _result=$(_run_interactive "$FIXTURES_DIR" '
 ')
 assert_match "genCommitMsg exits zero with keyword in message" "RC=0" "$_result"
 assert_match "genCommitMsg returns message unchanged" "MSG=fix: handle error response" "$_result"
+
+# Inspect attachments during invocation, before genCommitMsg removes them.
+_result=$(_run_interactive "$FIXTURES_DIR" '
+  echo "source '"$LOADER"'" > "$HOME/.bashrc"
+  source "$HOME/.bashrc"
+  mkdir "$HOME/repo"
+  cd "$HOME/repo" || exit 1
+  git init >/dev/null 2>&1
+  function pi-unleashed-safely {
+    local arg
+    for arg in "$@"; do
+      case "$arg" in
+      @*) cp "${arg#@}" "$HOME/attachment" ;;
+      esac
+    done
+    echo "fix: handle error response"
+  }
+  for scenario in small exact oversized long; do
+    printf "change\n" > file.txt
+    git add file.txt
+    if [ "$scenario" != small ]; then
+      size=$(git diff --staged | wc -c)
+      padding=$((122880 - size))
+      [ "$scenario" = exact ] || padding=$((padding + 1000))
+      if [ "$scenario" = oversized ]; then
+        head -c "$padding" /dev/zero | tr "\0" "\n" > file.txt
+      else
+        head -c "$padding" /dev/zero | tr "\0" x > file.txt
+      fi
+      printf "change\n" >> file.txt
+      git add file.txt
+    fi
+    git diff --staged > "$HOME/expected"
+    msg=$(genCommitMsg test-model 2> "$HOME/warning")
+    rc=$?
+    [ "$rc" = 0 ] && [ "$msg" = "fix: handle error response" ] && echo "${scenario}_MESSAGE_OK"
+    compgen -G ".gen_commit_msg.*.diff" >/dev/null || echo "${scenario}_CLEANUP_OK"
+    if [ "$scenario" = small ] || [ "$scenario" = exact ]; then
+      cmp -s "$HOME/expected" "$HOME/attachment" && echo "${scenario}_UNCHANGED_OK"
+      [ ! -s "$HOME/warning" ] && echo "${scenario}_NO_WARNING_OK"
+      if [ "$scenario" = exact ]; then
+        [ "$(wc -c < "$HOME/attachment")" -eq 122880 ] && echo "exact_SIZE_OK"
+      fi
+    else
+      size=$(wc -c < "$HOME/attachment")
+      [ "$size" -le 122880 ] && echo "${scenario}_CAP_OK"
+      tail -n 1 "$HOME/attachment" | grep -q "remaining changes omitted" && echo "${scenario}_NOTICE_OK"
+      grep -q "truncated" "$HOME/warning" && echo "${scenario}_WARNING_OK"
+      head -c 122000 "$HOME/expected" > "$HOME/prefix"
+      head -c 122000 "$HOME/attachment" | cmp -s "$HOME/prefix" - && echo "${scenario}_PREFIX_OK"
+    fi
+  done
+')
+for scenario in small exact oversized long; do
+  assert_match "$scenario diff produces clean message output" "${scenario}_MESSAGE_OK" "$_result"
+  assert_match "$scenario diff temporary attachment is removed" "${scenario}_CLEANUP_OK" "$_result"
+done
+for scenario in small exact; do
+  assert_match "$scenario diff attachment remains byte-for-byte unchanged" "${scenario}_UNCHANGED_OK" "$_result"
+  assert_match "$scenario diff emits no warning" "${scenario}_NO_WARNING_OK" "$_result"
+done
+assert_match "boundary diff is exactly 122880 bytes" "exact_SIZE_OK" "$_result"
+for scenario in oversized long; do
+  assert_match "$scenario diff attachment respects byte cap" "${scenario}_CAP_OK" "$_result"
+  assert_match "$scenario diff attachment includes omission notice" "${scenario}_NOTICE_OK" "$_result"
+  assert_match "$scenario diff warns on stderr" "${scenario}_WARNING_OK" "$_result"
+  assert_match "$scenario diff retains its prefix" "${scenario}_PREFIX_OK" "$_result"
+done
 
 # Test klogs_deploy usage
 _result=$(_run_interactive "$FIXTURES_DIR" '

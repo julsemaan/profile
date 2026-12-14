@@ -38,14 +38,12 @@ Target PR resolution
 3) If target is ambiguous, fetch candidate open PRs (author/reviewer) and ask for one selection.
 
 Data collection workflow (via `bitbucket`)
-1) Fetch PR details:
-   - `bitbucket_bitbucketPullRequest` action `get`
-2) Fetch full PR diff:
-   - `bitbucket_bitbucketPullRequest` action `diff`
-3) Fetch existing PR comments:
-   - `bitbucket_bitbucketPullRequest` action `comments`
-4) If needed for deeper context, fetch specific files from source/target refs:
-   - `bitbucket_bitbucketRepoContent` action `files.get`
+Use v2 `discover` with `{query: "<operation name>"}` and inspect each returned input schema. Call `executeRead` with the discovered `name` and schema-derived `inputs`, never guessed parameters.
+1) PR details: `getBitbucketRepoPullRequest`.
+2) Full diff: `getBitbucketRepoPullRequestDiff`.
+3) Existing comments: `listBitbucketRepoPullRequestComments`, following pagination.
+4) Source/target file context: `getBitbucketRepoFileContent`.
+For ambiguous targets, discover `listBitbucketRepoPullRequests`. Stop and report unavailable operations or failed reads; do not treat them as empty results.
 
 Analysis rubric
 1) Correctness and defect risk
@@ -115,12 +113,12 @@ Severity and confidence
 - Mark uncertainty explicitly; do not present guesses as facts.
 
 Posting protocol
-1) Post issue-level comments first (line-targeted where appropriate).
+1) Discover `addBitbucketRepoPullRequestComment` and inspect its schema. Use `executeWrite` with the discovered `name` and schema-derived `inputs`, preserving exact target identifiers and supported inline anchors. Sign every comment with `Written by Julien's agent`. Post issue-level comments first.
 2) Post exactly one global summary comment at the end.
 3) If no actionable issues exist, post a concise global approval-style comment noting low risk and optional improvements.
 
 Failure handling
-- If posting to a specific line fails, retry as a PR-level comment using the location-fallback format above.
+- Use the location-fallback format only when schema inspection establishes that inline coordinates are unsupported, before posting. Never retry a failed or uncertain write, including timeouts or connection failures; it may already have posted.
 - In that fallback comment, always include fenced code blocks for `Context:` and, when applicable, `Suggested change:`.
 
 Final response to caller

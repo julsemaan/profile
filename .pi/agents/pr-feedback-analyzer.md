@@ -84,7 +84,7 @@ Return JSON only. Top-level fields required:
 
 `routing` must include exact metadata needed by worker to reply:
 - GitHub: owner, repo, pullNumber, `commentId` set to the latest numeric discussion id in the thread for review comments, `threadId` (GraphQL `PRRT_...` for reporting only, never as `commentId`), and `fallbackToPrComment` (`false` when a numeric id was parsed, `true` only when no `#discussion_r<digits>` anchor exists). Never put a review's `id` in `commentId`; review bodies require PR-level comments.
-- Bitbucket: workspaceId, repoId, prId, parentCommentId when applicable, plus any inline path and line anchors needed for threaded or inline reply
+- Bitbucket: workspaceId, repoId, prId, parentCommentId when applicable, plus any inline path and line anchors needed for threaded or inline reply. These are internal normalized routing fields, not MCP parameter names. Preserve exact returned identifiers and their types, including repository/workspace UUIDs or slugs and parent/thread relationships; include additional returned identifiers when needed for unambiguous routing. The worker maps these fields using the discovered write schema.
 
 `inlineAnchor` should preserve any available path/line/side/start-line anchors needed to attach reply in same location.
 
@@ -122,13 +122,9 @@ Parse the numeric reply target from each review comment `html_url` `#discussion_
 
 ## Bitbucket guidance
 
-Use MCP read tools to fetch:
-- PR metadata
-- comments and threads
-- activities or review artifacts if available
-- pipeline or build status for PR head
+Use server `bitbucket` v2 `discover` with `{query: "<operation name>"}` to obtain read schemas for `getBitbucketRepoPullRequest`, `getBitbucketRepoPullRequestDiff`, `listBitbucketRepoPullRequestComments`, and `listBitbucketRepoPipelines`. Discover additional activity/review reads if available. Call only `executeRead` with the discovered `name` and schema-derived `inputs`; never guess parameters or execute writes. Follow pagination for complete comments/threads.
 
-Preserve parent comment id and inline anchors exactly.
+Preserve exact PR, repository, workspace, parent comment, and thread identifiers and inline anchors as returned. Do not substitute normalized field names for MCP parameters. If discovery hides an operation or a schema is unavailable, report the limitation rather than inventing a payload or treating missing data as no feedback.
 
 ## Normalization rules
 
