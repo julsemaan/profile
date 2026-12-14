@@ -14,6 +14,8 @@ When writing documentation, keep a balanced level of detail. I feel agents often
 
 When you are writing pull request comments, always sign messages with "Written by Julien's agent" so that it is clear that you authored this message.
 
+In replies, use inline code for local file paths, not Markdown links, so I can Ctrl+click them to open them in Neovim. Use `./AGENTS.md` for a file or `./AGENTS.md:12` for a specific line.
+
 ## Trigger: plainly
 
 When I say "plainly", rewrite your previous explanation so I can understand the issue and make an informed decision.
