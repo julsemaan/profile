@@ -19,6 +19,7 @@ run_check "tmux-equalize-row" bash tests/tmux-equalize-row-test.sh
 run_check "gwt" bash tests/gwt-test.sh
 run_check "pi-unleashed-safely" bash tests/pi-unleashed-safely-test.sh
 run_check "pi config" bash tests/pi-config-test.sh
+run_check "SSH image paste" node --test .pi/packages/ssh-paste-image/test/*.test.js
 run_check "ghostty config" bash tests/ghostty-config-test.sh
 run_check "port-forward" bash tests/port-forward-test.sh
 

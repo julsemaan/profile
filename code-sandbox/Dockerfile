@@ -99,7 +99,10 @@ rm -rf "${RG_DIR}" \
 # Unpinned on purpose: each image build picks up the latest release.
 RUN curl -LsSf https://raw.githubusercontent.com/julsemaan/letee/main/install.sh \
   | XDG_DATA_HOME=/opt LETEE_BIN_DIR=/usr/local/bin sh \
- && letee version
+ && letee version \
+ && tmux_path="$(letee tmux-path)" \
+ && ln -sf "${tmux_path#LETEE_TMUX=}" /usr/local/bin/tmux \
+ && tmux -V
 
 COPY --from=buildkit /usr/bin/buildctl /usr/local/bin/buildctl
 

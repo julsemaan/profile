@@ -150,6 +150,9 @@ function run_wrapper {
     export PI_SSH_KEY_PATH="$key"
     unset SUDO_UID SUDO_GID SUDO_USER GOFLAGS GOMODCACHE GOCACHE GOPATH
     unset TMUX DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR HERDR_SOCKET_PATH
+    if [[ -n "${TEST_TMUX_SOCKET:-}" ]]; then
+      export TMUX="$TEST_TMUX_SOCKET,123,0" TMUX_PANE=%0
+    fi
     bash "${test_wrapper:-$REPO_ROOT/profile/pi-unleashed-safely.sh}" --no-tty "$@"
   )
 }
@@ -458,5 +461,50 @@ rm -f "$docker_command_log"
 PI_BUILDKIT_APPARMOR_PROFILE=custom-policy run_wrapper --buildkit
 assert_contains "explicit policy overrides installed default" "$(<"$docker_command_log")" 'apparmor=custom-policy'
 unset test_wrapper
+
+# Remote paste mounts only its private rendezvous directory, even between reconnects.
+run_wrapper
+assert_not_match "remote paste is opt-in" "PI_PASTE_DIR|/run/pi-paste" "$(<"$docker_run_log")"
+paste_root="$tmp_dir/letee-paste-$(id -u)"
+paste_dir="$paste_root/0123456789abcdef0123456789abcdef"
+mkdir -p "$paste_dir"
+chmod 700 "$paste_root" "$paste_dir"
+PI_PASTE_DIR="$paste_dir" run_wrapper
+assert_contains "private paste directory is mounted read-only" "$(<"$docker_run_log")" "type=bind,src=$paste_dir,dst=$paste_dir,readonly"
+assert_contains "paste location is forwarded to Pi" "$(<"$docker_run_log")" "PI_PASTE_DIR=$paste_dir"
+assert_not_match "paste token is not put in Docker arguments" "PI_PASTE_TOKEN" "$(<"$docker_run_log")"
+# Current session metadata wins over an old shell's inherited directory.
+# shellcheck disable=SC2016 # Expand the variable in the generated stub, not here.
+printf '#!/bin/bash\nprintf "%%s\\n" "$TEST_PASTE_SESSION_ENV"\n' >"$stub_dir/tmux"
+chmod +x "$stub_dir/tmux"
+python3 - "$tmp_dir/tmux.sock" <<'PY'
+import socket, sys
+sock = socket.socket(socket.AF_UNIX)
+sock.bind(sys.argv[1])
+sock.close()
+PY
+TEST_TMUX_SOCKET="$tmp_dir/tmux.sock" TEST_PASTE_SESSION_ENV="PI_PASTE_DIR=$paste_dir" run_wrapper
+assert_contains "existing shell discovers session paste directory" "$(<"$docker_run_log")" "PI_PASTE_DIR=$paste_dir"
+TEST_TMUX_SOCKET="$tmp_dir/tmux.sock" TEST_PASTE_SESSION_ENV="-PI_PASTE_DIR" PI_PASTE_DIR="$paste_dir" run_wrapper
+assert_not_match "absent current-session permission clears inherited paste access" "PI_PASTE_DIR" "$(<"$docker_run_log")"
+
+chmod 755 "$paste_dir"
+if PI_PASTE_DIR="$paste_dir" run_wrapper >/dev/null 2>&1; then
+  test_fail "permissive paste directory is rejected" "wrapper accepted mode 755"
+else
+  test_pass "permissive paste directory is rejected"
+fi
+chmod 700 "$paste_dir"
+if PI_PASTE_DIR="$tmp_dir" run_wrapper >/dev/null 2>&1; then
+  test_fail "broad paste mount is rejected" "wrapper accepted an arbitrary directory"
+else
+  test_pass "broad paste mount is rejected"
+fi
+ln -s "$paste_dir" "$paste_root/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+if PI_PASTE_DIR="$paste_root/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" run_wrapper >/dev/null 2>&1; then
+  test_fail "symlink paste mount is rejected" "wrapper followed a symlink"
+else
+  test_pass "symlink paste mount is rejected"
+fi
 
 test_summary

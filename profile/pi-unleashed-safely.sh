@@ -90,6 +90,9 @@ Environment:
   PI_STARTUP_BENCHMARK  Pi's full startup benchmark. Requires a TTY.
                         PI_TIMING=1 PI_STARTUP_BENCHMARK=1 ./pi-unleashed-safely.sh
   PI_UNLEASHED_TIMING   Print per-phase wrapper timings (ms) to stderr.
+  PI_PASTE_DIR          Letee image-paste rendezvous directory. Only its
+                        private per-session directory is mounted, read-only.
+                        Also resolved from the current tmux session environment.
   PI_BUILDKIT_APPARMOR_PROFILE
                         Optional preloaded host AppArmor profile for BuildKit.
                         Defaults to pi-buildkit when installed by this profile,
@@ -730,6 +733,30 @@ if [[ -n "${TMUX:-}" ]]; then
     TMUX_SOCKET_DIR="$(dirname "$TMUX_SOCKET_PATH")"
     CLIPBOARD_DOCKER_FLAGS+=(-v "$TMUX_SOCKET_DIR:$TMUX_SOCKET_DIR")
   fi
+fi
+
+# Existing shells do not inherit session environment changes on reconnect.
+if [[ -n "${TMUX:-}" && -n "${TMUX_PANE:-}" && -S "${TMUX%%,*}" ]]; then
+  PASTE_SESSION_ENV="$(tmux -S "${TMUX%%,*}" show-environment -t "$TMUX_PANE" PI_PASTE_DIR 2>/dev/null || true)"
+  unset PI_PASTE_DIR
+  if [[ "$PASTE_SESSION_ENV" == PI_PASTE_DIR=* ]]; then
+    PI_PASTE_DIR="${PASTE_SESSION_ENV#PI_PASTE_DIR=}"
+  fi
+fi
+
+if [[ -n "${PI_PASTE_DIR:-}" ]]; then
+  PASTE_ROOT="${PI_PASTE_DIR%/*}"
+  if [[ ! "$PI_PASTE_DIR" =~ ^/.*/letee-paste-${RESOLVED_UID}/[0-9a-f]{32}$ ||
+    "$PI_PASTE_DIR" == *,* || -L "$PASTE_ROOT" || -L "$PI_PASTE_DIR" ||
+    ! -d "$PI_PASTE_DIR" ||
+    "$(cd -- "$PI_PASTE_DIR" && pwd -P)" != "$PI_PASTE_DIR" ||
+    "$(stat -c '%u %a' -- "$PASTE_ROOT")" != "$RESOLVED_UID 700" ||
+    "$(stat -c '%u %a' -- "$PI_PASTE_DIR")" != "$RESOLVED_UID 700" ]]; then
+    echo "Error: PI_PASTE_DIR must be an owned, private Letee per-session directory." >&2
+    exit 1
+  fi
+  CLIPBOARD_DOCKER_FLAGS+=(--mount "type=bind,src=$PI_PASTE_DIR,dst=$PI_PASTE_DIR,readonly")
+  CLIPBOARD_DOCKER_FLAGS+=(-e "PI_PASTE_DIR=$PI_PASTE_DIR")
 fi
 
 if [[ -n "${HERDR_SOCKET_PATH:-}" ]]; then

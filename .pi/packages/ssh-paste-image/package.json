@@ -1,0 +1,16 @@
+{
+  "name": "@julsemaan/pi-ssh-paste-image",
+  "version": "0.1.1-profile.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "pi": { "extensions": ["./index.js"] },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "upstream": {
+    "package": "@yukikisaku/pi-ssh-paste-image",
+    "version": "0.1.1",
+    "repository": "https://github.com/yukikisaku/pi-ssh-paste-image",
+    "commit": "54d69ca5f6535debfe891ea88f37502e175ace69"
+  }
+}

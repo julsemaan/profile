@@ -18,6 +18,7 @@ on:
       - "tests/check-function-syntax.sh"
       - "tests/run-ci-checks.sh"
       - ".pi/settings.json"
+      - ".pi/packages/**"
       - ".github/workflows/scripts.yml"
   pull_request:
     branches:
@@ -36,6 +37,7 @@ on:
       - "tests/check-function-syntax.sh"
       - "tests/run-ci-checks.sh"
       - ".pi/settings.json"
+      - ".pi/packages/**"
       - ".github/workflows/scripts.yml"
   workflow_dispatch:
 
@@ -87,6 +89,16 @@ jobs:
         run: bash tests/pi-config-test.sh
       - name: Run port-forward tests
         run: bash tests/port-forward-test.sh
+
+  ssh-image-paste:
+    name: SSH image paste tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test .pi/packages/ssh-paste-image/test/*.test.js
 
   tmux-equalize-row:
     name: tmux-equalize-row tests

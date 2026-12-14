@@ -165,7 +165,7 @@ function install_pi_global_config {
   mkdir -p "$agent_dir"
 
   exact_sync_files="settings.json mcp.json models.json TODO.md web-search.json UNSLOP.md always-on-unslop.ts AGENTS.md"
-  managed_dirs="extensions prompts agents modes skills"
+  managed_dirs="extensions prompts agents modes skills packages/ssh-paste-image"
 
   # Sync install-managed files atomically (no delete-before-copy window)
   for f in $exact_sync_files; do
