@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
-import { ringTmuxBellOnce } from "./tmux-bell";
+import { ringTmuxBellOnce } from "./tmux-bell.ts";
 
 const QUESTION_BLOCKED_LABEL = "Waiting for user input";
 const IDLE_DEBOUNCE_MS = 250;
@@ -66,7 +66,12 @@ export default function completionBell(_pi: ExtensionAPI) {
 		questionBlockedThisTurn = false;
 	});
 
-	_pi.on("agent_end", (event) => {
+	_pi.on("agent_end", (event, ctx) => {
+		// Subagents run without a UI and share stdout with the main TUI.
+		if (!ctx?.hasUI) {
+			return;
+		}
+
 		if (!agentActive) {
 			return;
 		}
