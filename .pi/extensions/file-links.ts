@@ -1,3 +1,4 @@
+import { realpathSync, statSync } from "node:fs";
 import { posix } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -26,15 +27,23 @@ export function translatePath(path: string, mounts: Mount[]): string | undefined
   return mount ? posix.join(mount.host, posix.relative(mount.container, path)) : undefined;
 }
 
-function fileUri(reference: string, cwd: string, mounts: Mount[]): string | undefined {
+function fileUri(reference: string, cwd: string, mounts: Mount[], code = false): string | undefined {
   if (/[\r\n\0]/.test(reference)) return;
   const match = /^(.*?)(?::([1-9]\d*))?$/.exec(reference)!;
   const [, filename, line] = match;
-  // Without filesystem probes, only explicit paths or filename-like words are recognized.
   if (!filename || /^(?:[a-z][\w+.-]*:\/\/|www\.)/i.test(filename)) return;
-  if (!filename.includes("/") && (filename.includes("@") || !/^(?:[^.].*\.[\p{L}_][\p{L}\p{N}_.+-]*|\.[\p{L}_-][\p{L}\p{N}_.-]*)$/u.test(filename))) return;
-  const host = translatePath(posix.resolve(cwd, filename), mounts);
-  if (!host) return;
+  // Bare words are candidates only in code spans, not in prose.
+  if (!code && !filename.includes("/") && (filename.includes("@") || !/^(?:[^.].*\.[\p{L}_][\p{L}\p{N}_.+-]*|\.[\p{L}_-][\p{L}\p{N}_.-]*)$/u.test(filename))) return;
+  const candidate = posix.resolve(cwd, filename);
+  if (!translatePath(candidate, mounts)) return;
+  let host: string | undefined;
+  try {
+    const target = realpathSync.native(candidate);
+    host = translatePath(target, mounts);
+    if (!host || !statSync(target).isFile()) return;
+  } catch {
+    return;
+  }
   const path = host.split("/").map((part) => encodeURIComponent(part).replace(/[!'()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)).join("/");
   return `letee-open://${path}${line ? `?line=${line}` : ""}`;
@@ -101,7 +110,7 @@ function inline(text: string, cwd: string, mounts: Mount[]): string {
       const original = text.slice(i, end + ticks.length);
       let reference = text.slice(i + ticks.length, end);
       if (reference.startsWith(" ") && reference.endsWith(" ") && /\S/.test(reference)) reference = reference.slice(1, -1);
-      const uri = fileUri(reference, cwd, mounts);
+      const uri = fileUri(reference, cwd, mounts, true);
       let code = original;
       if (uri && reference.includes("`")) {
         // Longer delimiters also avoid marked's nested-backtick link ambiguity.

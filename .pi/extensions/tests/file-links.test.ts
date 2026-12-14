@@ -1,9 +1,28 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import test, { after } from "node:test";
 import extension, { decodeMounts, linkFiles, translatePath } from "../file-links.ts";
 
-const mounts = [{ host: "/host/project", container: "/workspace" }];
-const link = (text: string) => linkFiles(text, "/workspace", mounts);
+const temp = mkdtempSync(join(realpathSync(tmpdir()), "pi-file-links-"));
+after(() => rmSync(temp, { recursive: true, force: true }));
+const workspace = join(temp, "workspace");
+const outside = join(temp, "outside.ts");
+const unicodePath = "src/日本語 file#?%\"'[]().ts";
+for (const file of [
+  "install", "README.md", "my file.ts", "123.ts", "tests/run-ci-checks.sh",
+  "src/main.ts", "src/other.ts", "src/my file.ts", "src/a.ts", "src/a]b.ts",
+  "src/a+b.ts", "src/a#b.ts", "src/a?b.ts", "src/a(b).ts", "src/a``b.ts", unicodePath,
+]) {
+  const path = join(workspace, file);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, "");
+}
+writeFileSync(outside, "");
+symlinkSync(outside, join(workspace, "outside-link.ts"));
+const mounts = [{ host: "/host/project", container: workspace }];
+const link = (text: string) => linkFiles(text, workspace, mounts);
 
 test("relative paths and line numbers retain their label", () => {
   assert.equal(link("See src/main.ts:42."), "See [src/main.ts:42](<letee-open:///host/project/src/main.ts?line=42>)." );
@@ -12,8 +31,21 @@ test("relative paths and line numbers retain their label", () => {
   assert.equal(link("123.ts"), "[123.ts](<letee-open:///host/project/123.ts>)");
 });
 
+test("inline code links an extensionless file and its line anchor without linking the verb in prose", () => {
+  assert.equal(link("To install, read `install` or `install:324`."),
+    "To install, read [`install`](<letee-open:///host/project/install>) or [`install:324`](<letee-open:///host/project/install?line=324>).");
+  assert.equal(link("tests/run-ci-checks.sh"), "[tests/run-ci-checks.sh](<letee-open:///host/project/tests/run-ci-checks.sh>)");
+});
+
+test("commands, missing files, directories and unmapped files stay plain", () => {
+  for (const original of [
+    "`bash tests/run-ci-checks.sh`", "`profile/planned.sh`", "profile/planned.sh",
+    "`./src`", `\`${outside}\``, "`../outside.ts`", "`outside-link.ts`",
+  ]) assert.equal(link(original), original);
+});
+
 test("inline paths support spaces, Unicode, and URI metacharacters", () => {
-  const path = "src/日本語 file#?%\"'[]().ts";
+  const path = unicodePath;
   const result = link(`\`${path}:3\``);
   assert.ok(result.startsWith(`[\`${path}:3\`]`));
   const uri = result.match(/<([^>]+)>/)![1];
@@ -108,7 +140,7 @@ test("registers only assistant display transformer and uses session cwd", () => 
   let transformer: (text: string) => string;
   const handlers: Record<string, Function> = {};
   const original = process.env.PI_FILE_LINK_MOUNTS;
-  process.env.PI_FILE_LINK_MOUNTS = Buffer.from("/host/project\0/workspace\0").toString("base64");
+  process.env.PI_FILE_LINK_MOUNTS = Buffer.from(`/host/project\0${workspace}\0`).toString("base64");
   try {
     extension({
       on(name: string, handler: Function) { handlers[name] = handler; },
@@ -117,7 +149,7 @@ test("registers only assistant display transformer and uses session cwd", () => 
         assert.deepEqual(options, { messageTypes: ["assistant"] });
       },
     } as any);
-    handlers.session_start({}, { cwd: "/workspace/src" });
+    handlers.session_start({}, { cwd: join(workspace, "src") });
     assert.match(transformer!("`main.ts`"), /project\/src\/main.ts/);
   } finally {
     if (original === undefined) delete process.env.PI_FILE_LINK_MOUNTS;

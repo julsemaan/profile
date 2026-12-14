@@ -93,6 +93,8 @@ jobs:
         run: bash tests/pi-unleashed-safely-test.sh
       - name: Run pi config tests
         run: bash tests/pi-config-test.sh
+      - name: Run Letee installer tests
+        run: bash tests/install-letee-test.sh
       - name: Run tmux handoff tests
         run: python3 tests/tmux-handoff-test.py
       - name: Run port-forward tests
@@ -141,6 +143,7 @@ jobs:
             profile/gwt
             profile/bashrc.d/*.bash
             profile/pi-unleashed-safely.sh
+            profile/install-letee.sh
             tests/*.sh
             tests/lib/*.sh
           )
@@ -164,6 +167,7 @@ jobs:
             profile/gwt
             profile/bashrc.d/*.bash
             profile/pi-unleashed-safely.sh
+            profile/install-letee.sh
             tests/*.sh
             tests/lib/*.sh
           )
