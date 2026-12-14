@@ -43,10 +43,11 @@ Start a fresh Letee cockpit yourself after deployment. Attach a remote session,
 then start Pi through `pi-unleashed-safely`. Existing shells discover the current
 session's clipboard directory when starting the sandbox.
 
-Copy a screenshot on the laptop, then use `/ssh-paste` or Alt+Shift+V in Pi.
-The action inserts a private image path into the editor for Pi to attach when
-you submit the prompt. Ordinary terminal text paste is unchanged. The remote
-paste action also accepts clipboard text. Inline previews are not required.
+Copy a screenshot on the laptop, then press Ctrl+Alt+V while typing in Pi.
+Alt+Shift+V and `/ssh-paste` are also available. The action inserts a private
+image path at the cursor. Pi attaches the image when you submit the prompt.
+Ordinary terminal text paste is unchanged. The remote paste action also accepts
+clipboard text. Inline previews are not required.
 
 To save an image outside Pi or Docker, run this in the remote Letee Bash pane:
 

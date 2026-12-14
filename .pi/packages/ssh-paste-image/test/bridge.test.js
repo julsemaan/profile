@@ -127,7 +127,7 @@ test('extension rotates metadata and attaches saved images only on interactive s
   const commands = new Map(), shortcuts = new Map(), events = new Map(), inserted = [], errors = [], restored = [];
   extension({ on: (name, handler) => events.set(name, handler), registerCommand: (name, options) => commands.set(name, options), registerShortcut: (name, options) => shortcuts.set(name, options) });
   assert.deepEqual([...commands.keys()], ['ssh-paste']);
-  assert.ok(shortcuts.has('alt+shift+v'));
+  assert.deepEqual([...shortcuts.keys()].sort(), ['alt+shift+v', 'ctrl+alt+v']);
   const ctx = { cwd: '/unrelated-project', isProjectTrusted: () => true, ui: { setEditorText: text => restored.push(text), pasteToEditor: text => inserted.push(text), notify: (text, kind) => { if (kind === 'error') errors.push(text); } } };
   await commands.get('ssh-paste').handler('', ctx);
   assert.match(errors.pop(), /connection.json/);
@@ -140,7 +140,7 @@ test('extension rotates metadata and attaches saved images only on interactive s
   const second = await startPasteDaemon({ socketPath: path.join(dir, 'second.sock'), token: 'rotated' }); t.after(() => second.close());
   await writeFile(path.join(dir, 'connection.json'), JSON.stringify({ socketPath: second.socketPath, token: 'rotated' }));
   await writeFile(path.join(dir, 'wl-paste'), `#!${process.execPath}\nprocess.stdout.write(process.argv.includes('--list-types') ? 'image/png\\n' : Buffer.from('${png.dataBase64}', 'base64'));`, { mode: 0o700 });
-  await commands.get('ssh-paste').handler('', ctx);
+  await shortcuts.get('ctrl+alt+v').handler(ctx);
   assert.equal(errors.length, 0);
   const imagePath = inserted.pop().trim();
   assert.ok(imagePath.startsWith('/tmp/')); assert.ok(!imagePath.includes('@'));
