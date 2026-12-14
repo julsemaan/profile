@@ -18,6 +18,8 @@ on:
       - "tests/check-function-syntax.sh"
       - "tests/run-ci-checks.sh"
       - ".pi/settings.json"
+      - ".pi/extensions/file-links.ts"
+      - ".pi/extensions/tests/file-links.test.ts"
       - ".pi/packages/**"
       - ".pi/skills/tmux-handoff/**"
       - ".github/workflows/scripts.yml"
@@ -38,6 +40,8 @@ on:
       - "tests/check-function-syntax.sh"
       - "tests/run-ci-checks.sh"
       - ".pi/settings.json"
+      - ".pi/extensions/file-links.ts"
+      - ".pi/extensions/tests/file-links.test.ts"
       - ".pi/packages/**"
       - ".pi/skills/tmux-handoff/**"
       - ".github/workflows/scripts.yml"
@@ -93,6 +97,16 @@ jobs:
         run: python3 tests/tmux-handoff-test.py
       - name: Run port-forward tests
         run: bash tests/port-forward-test.sh
+
+  file-links:
+    name: Pi file links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test .pi/extensions/tests/file-links.test.ts
 
   ssh-image-paste:
     name: SSH image paste tests

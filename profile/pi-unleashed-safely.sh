@@ -10,6 +10,7 @@ MNT_HOST="$PWD"
 MNT_CONTAINER="$PWD"
 WORKDIR="$PWD"
 EXTRA_MOUNT_FLAGS=()
+EXTRA_WORKSPACE_MOUNTS=()
 REBUILD=0
 USE_TTY=1
 HIDE_HOME_PI_EXTENSIONS=0
@@ -142,6 +143,27 @@ Examples:
 USAGE
 }
 
+# Match Docker's lexical absolute paths without resolving host symlinks.
+function normalize_host_path {
+  local path="$2" part
+  local -a parts=()
+  [[ "$path" == /* ]] || path="$PWD/$path"
+  path+=/
+  while [[ -n "$path" ]]; do
+    part="${path%%/*}"
+    path="${path#*/}"
+    case "$part" in
+    '' | .) ;;
+    ..)
+      if [[ ${#parts[@]} -gt 0 ]]; then unset 'parts[-1]'; fi
+      ;;
+    *) parts+=("$part") ;;
+    esac
+  done
+  local IFS=/
+  printf -v "$1" '/%s' "${parts[*]}"
+}
+
 PI_ARGS=()
 
 while [[ $# -gt 0 ]]; do
@@ -169,7 +191,13 @@ while [[ $# -gt 0 ]]; do
       echo "Error: --mount2 requires HOST_DIR and CONTAINER_DIR arguments." >&2
       exit 1
     fi
-    EXTRA_MOUNT_FLAGS+=(--mount "type=bind,src=$2,dst=$3")
+    if [[ "$3" != /* ]]; then
+      echo "Error: --mount2 container destination must be absolute: $3" >&2
+      exit 1
+    fi
+    normalize_host_path EXTRA_MOUNT_HOST "$2"
+    EXTRA_MOUNT_FLAGS+=(--mount "type=bind,src=$EXTRA_MOUNT_HOST,dst=$3")
+    EXTRA_WORKSPACE_MOUNTS+=("$EXTRA_MOUNT_HOST" "$3")
     shift 3
     ;;
   -w | --workdir)
@@ -214,6 +242,10 @@ while [[ $# -gt 0 ]]; do
     ;;
   esac
 done
+normalize_host_path MNT_HOST "$MNT_HOST"
+MNT_CONTAINER="$MNT_HOST"
+WORKSPACE_MOUNTS=("$MNT_HOST" "$MNT_CONTAINER" "${EXTRA_WORKSPACE_MOUNTS[@]}")
+PI_FILE_LINK_MOUNTS="$(printf '%s\0' "${WORKSPACE_MOUNTS[@]}" | base64 | tr -d '\n')"
 phase prologue
 
 if [[ ! -x "$GWT_EXECUTABLE" ]]; then
@@ -831,6 +863,7 @@ docker run --rm $DOCKER_TTY_FLAGS \
   -e JITI_FS_CACHE="$CONTAINER_HOME/.pi/cache/jiti" \
   -e TMPDIR="$CONTAINER_HOME/.pi/cache" \
   -e "GWT_MOUNT_ROOT=$MNT_CONTAINER" \
+  -e "PI_FILE_LINK_MOUNTS=$PI_FILE_LINK_MOUNTS" \
   -e PI_DEFAULT_MODEL_PROFILE="$MODEL_PROFILE" \
   -e PI_CODING_AGENT_DIR="$CONTAINER_HOME/.pi/agent" \
   -e HOME="$CONTAINER_HOME" \
