@@ -219,8 +219,8 @@ function ensure_bashrc_loaded_for_login_shell {
 }
 
 function install_letee_for_user {
-  local home="$1" user="$2" helper="$3"
-  local -a runner=(/usr/bin/env -i "HOME=$home" "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash)
+  local home="$1" user="$2" helper="$3" user_shell="$4"
+  local -a runner=(/usr/bin/env -i "HOME=$home" "SHELL=${user_shell:-/bin/sh}" "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash)
 
   if [[ "$user" != root || $EUID -ne 0 ]]; then
     if command -v runuser >/dev/null 2>&1; then
@@ -342,9 +342,15 @@ git config --system core.excludesfile /usr/local/etc/.gitignore
 homes=(/home/* /root /Users/*)
 for home in "${homes[@]}"; do
   user=${home##*/}
-  if (command -v dscl >/dev/null 2>&1 && [[ "$user" != _* ]] &&
-      dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | grep -Fxq "NFSHomeDirectory: $home") ||
-      awk -F: -v user="$user" -v home="$home" '$1 == user && $6 == home { found = 1 } END { exit !found }' /etc/passwd; then
+  if user_shell=$(awk -F: -v user="$user" -v home="$home" '
+      $1 == user && $6 == home { found = 1; print $7; exit }
+      END { exit !found }
+    ' /etc/passwd) || { command -v dscl >/dev/null 2>&1 && [[ "$user" != _* ]] &&
+      user_shell=$(dscl . -read "/Users/$user" NFSHomeDirectory UserShell 2>/dev/null | awk -v home="$home" '
+        $0 == "NFSHomeDirectory: " home { found = 1 }
+        $1 == "UserShell:" { shell = $2 }
+        END { if (!found) exit 1; print shell }
+      '); }; then
     if [ -d "$home" ]; then
       install_file /usr/local/etc/.tmux.conf $home/.tmux.conf `basename $home`
       install_file /usr/local/etc/.inputrc $home/.inputrc `basename $home`
@@ -375,7 +381,7 @@ for home in "${homes[@]}"; do
       install_tpm $home
       install_nvim_profile $home
       install_pi_global_config $home `basename $home` $d
-      install_letee_for_user "$home" "$user" "$d/profile/install-letee.sh"
+      install_letee_for_user "$home" "$user" "$d/profile/install-letee.sh" "$user_shell"
       trigger_bashrc_reload_for_user $home `basename $home`
     fi
   fi

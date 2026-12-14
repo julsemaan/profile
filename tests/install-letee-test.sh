@@ -13,7 +13,7 @@ cat >"$fixture/bin/curl" <<'STUB'
 set -eu
 [ "$#" -eq 2 ] && [ "$1" = -LsSf ] &&
   [ "$2" = https://raw.githubusercontent.com/julsemaan/letee/tmux-preview-plus-image-paste/install.sh ] || exit 1
-[ -z "${LETEE_VERSION-}${UV_TOOL_DIR-}${XDG_DATA_HOME-}" ] || exit 1
+[ -z "${LETEE_VERSION-}${UV_TOOL_DIR-}${XDG_DATA_HOME-}" ] && [ "$SHELL" = /bin/zsh ] || exit 1
 printf 'download\n' >> "$HOME/downloads"
 [ ! -f "$HOME/fail-download" ] || exit 22
 cat <<'INSTALLER'
@@ -43,17 +43,17 @@ function runuser {
   local user="$2"
   [[ "$1" == -u && "$3" == -- ]] || return 1
   shift 3
-  [[ "$1" == /usr/bin/env && "$2" == -i && "$3" == "HOME=$fixture/$user" && "$4" == PATH=* && "$5" == /bin/bash ]] || return 1
-  "$1" "$2" "$3" "PATH=$fixture/bin:${4#PATH=}" "$5"
+  [[ "$1" == /usr/bin/env && "$2" == -i && "$3" == "HOME=$fixture/$user" && "$4" == SHELL=/bin/zsh && "$5" == PATH=* && "$6" == /bin/bash ]] || return 1
+  "$1" "$2" "$3" "$4" "PATH=$fixture/bin:${5#PATH=}" "$6"
 }
 
-export LETEE_VERSION=wrong UV_TOOL_DIR="$fixture/wrong" XDG_DATA_HOME="$fixture/wrong"
+export LETEE_VERSION=wrong UV_TOOL_DIR="$fixture/wrong" XDG_DATA_HOME="$fixture/wrong" SHELL=/bin/bash
 printf 'exit 99\n' >"$fixture/startup"
 export BASH_ENV="$fixture/startup"
 
-install_letee_for_user "$fixture/fresh" fresh "$helper"
+install_letee_for_user "$fixture/fresh" fresh "$helper" /bin/zsh
 [[ $(<"$fixture/fresh/installs") == tmux-preview-plus-image-paste ]]
-install_letee_for_user "$fixture/fresh" fresh "$helper"
+install_letee_for_user "$fixture/fresh" fresh "$helper" /bin/zsh
 [[ $(<"$fixture/fresh/installs") == $'tmux-preview-plus-image-paste\ntmux-preview-plus-image-paste' ]]
 
 home="$fixture/editable"
@@ -65,13 +65,13 @@ requirements = [{ name = "letee", editable = "$home/checkout" }]
 EOF
 ln -s '../../custom tools/letee/bin/letee' "$home/.local/bin/letee"
 ln -s '../../custom tools/letee/bin/agent-status' "$home/.local/bin/agent-status"
-[[ $(install_letee_for_user "$home" editable "$helper") == *'editable uv install'* ]]
+[[ $(install_letee_for_user "$home" editable "$helper" /bin/zsh) == *'editable uv install'* ]]
 [[ ! -e "$home/downloads" && -L "$home/.local/bin/letee" && -L "$home/.local/bin/agent-status" && -f "$home/checkout/keep" ]]
 
 # A failed curl leaves sh with an empty script and a successful exit, so this also tests pipefail.
 touch "$fixture/failure/fail-download"
 for user in failure next; do
-  install_letee_for_user "$fixture/$user" "$user" "$helper"
+  install_letee_for_user "$fixture/$user" "$user" "$helper" /bin/zsh
 done 2>"$fixture/errors"
 grep -Fxq 'Letee installation failed for failure' "$fixture/errors"
 [[ $(<"$fixture/next/installs") == tmux-preview-plus-image-paste ]]

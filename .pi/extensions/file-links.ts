@@ -34,7 +34,8 @@ function fileUri(reference: string, cwd: string, mounts: Mount[], code = false):
   if (!filename || /^(?:[a-z][\w+.-]*:\/\/|www\.)/i.test(filename)) return;
   // Bare words are candidates only in code spans, not in prose.
   if (!code && !filename.includes("/") && (filename.includes("@") || !/^(?:[^.].*\.[\p{L}_][\p{L}\p{N}_.+-]*|\.[\p{L}_-][\p{L}\p{N}_.-]*)$/u.test(filename))) return;
-  const candidate = posix.resolve(cwd, filename);
+  // Let the filesystem follow symlinks before resolving parent segments.
+  const candidate = posix.isAbsolute(filename) ? filename : `${cwd.replace(/\/$/, "")}/${filename}`;
   if (!translatePath(candidate, mounts)) return;
   let host: string | undefined;
   try {

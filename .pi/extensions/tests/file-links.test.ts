@@ -21,6 +21,8 @@ for (const file of [
 }
 writeFileSync(outside, "");
 symlinkSync(outside, join(workspace, "outside-link.ts"));
+mkdirSync(join(workspace, "src/nested"));
+symlinkSync("src/nested", join(workspace, "alias"));
 const mounts = [{ host: "/host/project", container: workspace }];
 const link = (text: string) => linkFiles(text, workspace, mounts);
 
@@ -42,6 +44,10 @@ test("commands, missing files, directories and unmapped files stay plain", () =>
     "`bash tests/run-ci-checks.sh`", "`profile/planned.sh`", "profile/planned.sh",
     "`./src`", `\`${outside}\``, "`../outside.ts`", "`outside-link.ts`",
   ]) assert.equal(link(original), original);
+});
+
+test("parent segments are resolved after following symlinks", () => {
+  assert.equal(link("`alias/../main.ts:42`"), "[`alias/../main.ts:42`](<letee-open:///host/project/src/main.ts?line=42>)");
 });
 
 test("inline paths support spaces, Unicode, and URI metacharacters", () => {
