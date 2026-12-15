@@ -14,4 +14,4 @@ if target=$(readlink "$link"); then
   fi
 fi
 
-curl -LsSf https://raw.githubusercontent.com/julsemaan/letee/tmux-preview-plus-image-paste/install.sh | sh -s -- --branch tmux-preview-plus-image-paste
+curl -LsSf https://raw.githubusercontent.com/julsemaan/letee/main/install.sh | sh
