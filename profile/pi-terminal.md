@@ -22,6 +22,42 @@ Try Ctrl+Shift+click on the label. If it fails at the outer layer, do not force
 Pi's hyperlink setting. Verify Ghostty and the outer client's detection first.
 `bash tests/tmux-client-test.sh` checks client/server access on a private socket.
 
+## Open assistant file references in Neovim
+
+Inside Letee, Ctrl+click a file link in a Pi assistant reply to open it in the
+existing Neovim pane in that same inner tmux window. A `:42` suffix moves to line
+42. Modified buffers remain in Neovim with their unsaved text. Letee focuses the
+editor only after the open succeeds. Ordinary web links
+keep their terminal gesture described above.
+
+The source window must contain exactly one live Neovim registered by the updated
+`julsemaan/nvim-profile`. It registers its RPC socket and executable, so SSH tmux
+servers do not need Neovim on their own PATH. No editor, a disconnected socket, or several live
+editors produces an error. Letee never searches another window, starts an editor,
+or discards unsaved changes. If the current buffer cannot be left safely, the
+open fails and focus stays in Pi.
+
+Install matching updated Letee versions locally and on SSH hosts, install this
+profile and the updated Neovim profile, then restart existing Neovims yourself.
+Start fresh Pi sandboxes so they receive workspace mount mappings. Only explicit
+workspace binds from the default mount, `--mount`, and repeated `--mount2` are
+eligible. Remapped paths open at their host location on the machine running the
+inner tmux server, including over SSH. Container-only paths remain plain text.
+
+The display-only extension recognizes path-like prose and inline-code references.
+Use inline code or quotes for paths containing spaces. Fenced code, existing links,
+user messages, and tool output are unchanged. Extensionless names should include
+`./` or a directory. No filesystem scan runs while Pi renders replies.
+
+Links use `letee-open:///absolute/percent-encoded/path?line=N`. The URI carries
+only a host filename and optional line, never an editor or tmux target. The
+wrapper passes workspace mappings in `PI_FILE_LINK_MOUNTS`, base64-encoded UTF-8
+NUL-separated host/container pairs with a trailing NUL.
+
+Before relying on this, verify actual clicks locally and over SSH with separate
+Neovims in two windows, a remapped mount, a line-number reference, and unsaved
+editor changes. Unit tests do not verify terminal mouse forwarding.
+
 ## Remote image paste
 
 Install this profile on the laptop and remote host, and deploy the matching
@@ -43,10 +79,11 @@ Start a fresh Letee cockpit yourself after deployment. Attach a remote session,
 then start Pi through `pi-unleashed-safely`. Existing shells discover the current
 session's clipboard directory when starting the sandbox.
 
-Copy a screenshot on the laptop, then use `/ssh-paste` or Alt+Shift+V in Pi.
-The action inserts a private image path into the editor for Pi to attach when
-you submit the prompt. Ordinary terminal text paste is unchanged. The remote
-paste action also accepts clipboard text. Inline previews are not required.
+Copy a screenshot on the laptop, then press Ctrl+Alt+V while typing in Pi.
+Alt+Shift+V and `/ssh-paste` are also available. The action inserts a private
+image path at the cursor. Pi attaches the image when you submit the prompt.
+Ordinary terminal text paste is unchanged. The remote paste action also accepts
+clipboard text. Inline previews are not required.
 
 To save an image outside Pi or Docker, run this in the remote Letee Bash pane:
 

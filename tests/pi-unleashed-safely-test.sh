@@ -157,6 +157,56 @@ function run_wrapper {
   )
 }
 
+function assert_file_link_mounts {
+  local description="$1"
+  shift
+  if "$node_bin" - "$docker_run_log" "$@" <<'NODE'; then
+const fs = require("node:fs");
+const assert = require("node:assert/strict");
+const args = fs.readFileSync(process.argv[2], "utf8").split("\n");
+const entries = args.filter(arg => arg.startsWith("PI_FILE_LINK_MOUNTS="));
+assert.equal(entries.length, 1, "one workspace mapping environment value");
+const encoded = entries[0].slice("PI_FILE_LINK_MOUNTS=".length);
+assert.match(encoded, /^[A-Za-z0-9+/]+={0,2}$/);
+const fields = Buffer.from(encoded, "base64").toString("utf8").split("\0");
+assert.equal(fields.pop(), "", "trailing NUL");
+assert.deepEqual(fields, process.argv.slice(3));
+NODE
+    test_pass "$description"
+  else
+    test_fail "$description" "workspace mapping payload differs"
+  fi
+}
+
+# --- Workspace file-link mapping tests ---
+PI_FILE_LINK_MOUNTS=stale run_wrapper
+assert_file_link_mounts "default main mapping excludes automatic and inherited mounts" "$REPO_ROOT" "$REPO_ROOT"
+
+workspace="$tmp_dir/work space café 'single' \"double\" \$literal"
+extra="$tmp_dir/remote:host=serveur 日本"
+container_extra="/workspace/space café 'single' \"double\" \$literal"
+mkdir -p "$workspace/nested" "$extra"
+run_wrapper --mount "$workspace" --mount2 "$extra" "$container_extra" \
+  --mount2 "$workspace/nested" "$container_extra/nested" --workdir "$container_extra"
+assert_file_link_mounts "main then repeated remapped overlapping mounts preserve special characters" \
+  "$workspace" "$workspace" "$extra" "$container_extra" "$workspace/nested" "$container_extra/nested"
+run_args=$(<"$docker_run_log")
+assert_contains "main workspace Docker mount is retained" "$run_args" "type=bind,src=$workspace,dst=$workspace"
+assert_contains "first remapped Docker mount is retained" "$run_args" "type=bind,src=$extra,dst=$container_extra"
+assert_contains "overlapping Docker mount is retained" "$run_args" "type=bind,src=$workspace/nested,dst=$container_extra/nested"
+assert_contains "remapped workdir is retained" "$run_args" $'-w\n'"$container_extra"
+
+run_wrapper --mount ./profile/../tests --mount2 ./profile/../tests /remapped
+assert_file_link_mounts "relative host paths normalize to absolute paths" \
+  "$REPO_ROOT/tests" "$REPO_ROOT/tests" "$REPO_ROOT/tests" /remapped
+assert_contains "normalized main destination reaches gwt" "$(<"$docker_run_log")" "GWT_MOUNT_ROOT=$REPO_ROOT/tests"
+
+ln -s "$workspace/nested" "$tmp_dir/workspace-link"
+run_wrapper --mount "$tmp_dir/workspace-link/.." --mount2 "$tmp_dir/workspace-link/../remote:host=serveur 日本" /remote
+assert_file_link_mounts "host normalization matches Docker lexical symlink handling" \
+  "$tmp_dir" "$tmp_dir" "$extra" /remote
+assert_fail "relative container mount destination is rejected" run_wrapper --mount2 "$extra" relative
+
 # --- Always-on unslop tests ---
 printf '# custom prompt\n' >"$tmp_dir/custom-prompt.md"
 run_wrapper --dev -- --no-extensions --no-skills --prompt-template "$tmp_dir/custom-prompt.md"

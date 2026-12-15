@@ -54,6 +54,10 @@ export default function piSshPasteImage(pi) {
       ctx.ui.notify(`SSH paste failed: ${error instanceof Error ? error.message : 'unknown error'}`, 'error');
     } finally { busy = false; }
   }
-  if (isPasteBridgeConfigured()) pi.registerShortcut('alt+shift+v', { description: 'Paste local clipboard over SSH', handler: paste });
+  if (isPasteBridgeConfigured()) {
+    for (const key of ['alt+shift+v', 'ctrl+alt+v']) {
+      pi.registerShortcut(key, { description: 'Paste local clipboard over SSH', handler: paste });
+    }
+  }
   pi.registerCommand('ssh-paste', { description: 'Paste local clipboard over SSH', handler: async (_args, ctx) => paste(ctx) });
 }

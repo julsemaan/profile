@@ -218,6 +218,24 @@ function ensure_bashrc_loaded_for_login_shell {
   fi
 }
 
+function install_letee_for_user {
+  local home="$1" user="$2" helper="$3" user_shell="$4"
+  local -a runner=(/usr/bin/env -i "HOME=$home" "SHELL=${user_shell:-/bin/sh}" "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash)
+
+  if [[ "$user" != root || $EUID -ne 0 ]]; then
+    if command -v runuser >/dev/null 2>&1; then
+      runner=(runuser -u "$user" -- "${runner[@]}")
+    else
+      runner=(sudo -n -u "$user" -- "${runner[@]}")
+    fi
+  fi
+
+  # Open the helper before switching users so it works from a root-only clone.
+  if ! "${runner[@]}" < "$helper"; then
+    printf 'Letee installation failed for %s\n' "$user" >&2
+  fi
+}
+
 check_cmd git
 check_cmd make
 check_cmd gawk
@@ -322,12 +340,17 @@ fi
 git config --system core.excludesfile /usr/local/etc/.gitignore
 
 homes=(/home/* /root /Users/*)
-for home in "${homes[@]}"; do 
-  if [ $home == "/home/*" ]; then
-    continue
-  fi
-
-  if (which dscl > /dev/null 2>&1 && dscl . list /Users | grep -v '^_' | grep `basename $home` >/dev/null) || grep ^`basename $home`: /etc/passwd >/dev/null; then
+for home in "${homes[@]}"; do
+  user=${home##*/}
+  if user_shell=$(awk -F: -v user="$user" -v home="$home" '
+      $1 == user && $6 == home { found = 1; print $7; exit }
+      END { exit !found }
+    ' /etc/passwd) || { command -v dscl >/dev/null 2>&1 && [[ "$user" != _* ]] &&
+      user_shell=$(dscl . -read "/Users/$user" NFSHomeDirectory UserShell 2>/dev/null | awk -v home="$home" '
+        $0 == "NFSHomeDirectory: " home { found = 1 }
+        $1 == "UserShell:" { shell = $2 }
+        END { if (!found) exit 1; print shell }
+      '); }; then
     if [ -d "$home" ]; then
       install_file /usr/local/etc/.tmux.conf $home/.tmux.conf `basename $home`
       install_file /usr/local/etc/.inputrc $home/.inputrc `basename $home`
@@ -358,6 +381,7 @@ for home in "${homes[@]}"; do
       install_tpm $home
       install_nvim_profile $home
       install_pi_global_config $home `basename $home` $d
+      install_letee_for_user "$home" "$user" "$d/profile/install-letee.sh" "$user_shell"
       trigger_bashrc_reload_for_user $home `basename $home`
     fi
   fi
