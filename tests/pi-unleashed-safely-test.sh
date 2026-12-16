@@ -86,6 +86,7 @@ network)
   ;;
 run)
   printf '%s\n' "$@" >"$DOCKER_RUN_LOG"
+  printf '%s\n' "${BKT_USERNAME:-}" "${BKT_TOKEN:-}" "${BKT_HOST:-}" "${BKT_AUTH_METHOD:-}" "${BB_MCP_TOKEN:-}" >"$DOCKER_CREDENTIAL_LOG"
   if [[ "$*" == *"--name pi-buildkit-"* && "${DOCKER_BUILDKIT_RACE:-0}" == 1 ]]; then
     echo 'Docker: container name is already in use' >&2
     exit 1
@@ -147,6 +148,9 @@ function run_wrapper {
     export GO_ENV_LOG="$go_env_log"
     export GO_STUB_ROOT="$go_stub_root"
     export NODE_BIN="$node_bin"
+    export DOCKER_CREDENTIAL_LOG="$tmp_dir/docker-credentials.log"
+    unset BB_MCP_TOKEN BKT_USERNAME BKT_TOKEN BKT_HOST BKT_AUTH_METHOD
+    if [[ "${TEST_BB_MCP_TOKEN+x}" ]]; then export BB_MCP_TOKEN="$TEST_BB_MCP_TOKEN"; fi
     export PI_SSH_KEY_PATH="$key"
     unset SUDO_UID SUDO_GID SUDO_USER GOFLAGS GOMODCACHE GOCACHE GOPATH
     unset TMUX DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR HERDR_SOCKET_PATH
@@ -177,6 +181,38 @@ NODE
     test_fail "$description" "workspace mapping payload differs"
   fi
 }
+
+# --- Bitbucket credential derivation tests ---
+run_wrapper
+assert_eq "unset Bitbucket credentials do not block Pi" "" "$(<"$tmp_dir/docker-credentials.log")"
+encoded_credentials="$(printf '%s' 'example-user:p@ss:with:colons' | base64 -w0)"
+TEST_BB_MCP_TOKEN="$encoded_credentials" run_wrapper
+assert_eq "Bitbucket credentials split at the first colon and retain the original" \
+  $'example-user\np@ss:with:colons\nhttps://bitbucket.org\nbasic\n'"$encoded_credentials" "$(<"$tmp_dir/docker-credentials.log")"
+run_args=$(<"$docker_run_log")
+for variable in BKT_USERNAME BKT_TOKEN BKT_HOST BKT_AUTH_METHOD BB_MCP_TOKEN; do
+  assert_contains "$variable is forwarded by name" "$run_args" $'-e\n'"$variable"$'\n'
+done
+assert_not_match "Bitbucket credentials are absent from Docker arguments" "example-user|p@ss|$encoded_credentials" "$run_args"
+for invalid in '' 'not-base64-secret!' "$encoded_credentials!" "$(printf '%s' 'missing-separator-secret' | base64 -w0)" \
+  "$(printf '%s' ':password-secret' | base64 -w0)" "$(printf '%s' 'username-secret:' | base64 -w0)" \
+  "$(printf 'user:password-secret\000suffix' | base64 -w0)" \
+  "$(printf 'user:password-secret\n' | base64 -w0)" \
+  "$(printf 'user:password-secret\r\t\177' | base64 -w0)"; do
+  rm -f "$docker_command_log"
+  if TEST_BB_MCP_TOKEN="$invalid" run_wrapper >"$tmp_dir/invalid-bb.log" 2>&1; then
+    test_fail "malformed Bitbucket credential is rejected" "wrapper succeeded"
+  else
+    test_pass "malformed Bitbucket credential is rejected"
+  fi
+  assert_contains "credential diagnostic explains expected format" "$(<"$tmp_dir/invalid-bb.log")" "BB_MCP_TOKEN"
+  assert_not_match "credential diagnostic never leaks contents" 'secret|suffix|password|username' "$(<"$tmp_dir/invalid-bb.log")"
+  if [[ ! -e "$docker_command_log" ]]; then
+    test_pass "invalid credentials fail before Docker runs"
+  else
+    test_fail "invalid credentials fail before Docker runs" "Docker was invoked"
+  fi
+done
 
 # --- Workspace file-link mapping tests ---
 PI_FILE_LINK_MOUNTS=stale run_wrapper
@@ -407,6 +443,11 @@ assert_contains "base client pin matches the companion pin" "$base_dockerfile" "
 assert_contains "base image copies the static buildctl client" "$base_dockerfile" 'COPY --from=buildkit /usr/bin/buildctl /usr/local/bin/buildctl'
 assert_contains "base image pins the Docker CLI" "$base_dockerfile" 'DOCKER_VERSION="29.6.2"'
 assert_contains "base image sets the editor" "$base_dockerfile" 'ENV EDITOR=vim'
+assert_contains "base image pins supported GitHub CLI" "$base_dockerfile" 'GH_VERSION="2.107.0"'
+assert_contains "base image pins avivsinai Bitbucket CLI" "$base_dockerfile" 'BKT_VERSION="0.42.8"'
+assert_contains "base image downloads the intended bkt project" "$base_dockerfile" 'https://github.com/avivsinai/bitbucket-cli/releases/download/'
+assert_contains "forge archives are checked before extraction" "$base_dockerfile" 'sha256sum -c -;'
+assert_contains "Pi rebuild explains missing forge tools" "$(<"$docker_build_log")" 'Error: gh/bkt missing.'
 assert_contains "Pi image inherits shared tooling" "$(<"$docker_build_log")" 'FROM julsemaan/code-sandbox-img:latest'
 assert_not_match "Pi image does not reinstall shared tooling" 'buildkit|buildctl|DOCKER_VERSION|ENV EDITOR' "$(<"$docker_build_log")"
 run_wrapper

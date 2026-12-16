@@ -104,6 +104,9 @@ Environment:
                         Only that file is mounted read-only. The agent can read
                         credentials and push without individual approvals.
                         Use revocable, repository-scoped tokens outside contexts.
+  BB_MCP_TOKEN          Optional base64-encoded Basic credential. Supplies bkt
+                        and Atlassian MCP. Invalid supplied values fail without
+                        printing credentials. Bitbucket Cloud scopes are required.
   PI_SSH_KEY_PATH       Opt-in host SSH private key path. When valid, Git
                         explicitly uses mounted key with IdentitiesOnly=yes
                         and mounted host ~/.ssh/known_hosts for strict
@@ -262,6 +265,23 @@ fi
 if [[ ! -d "$MNT_HOST" ]]; then
   echo "Error: host mount path does not exist: $MNT_HOST" >&2
   exit 1
+fi
+
+# BB_MCP_TOKEN is the shared Basic credential for bkt and Atlassian MCP.
+# Map controls before command substitution, which would otherwise drop NULs
+# and trailing newlines. Decode only once and never put credentials in argv.
+BKT_DOCKER_FLAGS=()
+if [[ "${BB_MCP_TOKEN+x}" ]]; then
+  if ! BB_CREDENTIAL="$(printf '%s' "$BB_MCP_TOKEN" | base64 --decode 2>/dev/null | LC_ALL=C tr '\000-\037\177' '\001')" ||
+    [[ "$BB_CREDENTIAL" == *$'\001'* || "$BB_CREDENTIAL" != *:* ||
+      -z "${BB_CREDENTIAL%%:*}" || -z "${BB_CREDENTIAL#*:}" ]]; then
+    echo "Error: BB_MCP_TOKEN must be valid base64 containing two nonempty colon-separated credential components, without control bytes." >&2
+    exit 1
+  fi
+  export BKT_USERNAME="${BB_CREDENTIAL%%:*}" BKT_TOKEN="${BB_CREDENTIAL#*:}"
+  export BKT_HOST=https://bitbucket.org BKT_AUTH_METHOD=basic
+  unset BB_CREDENTIAL
+  BKT_DOCKER_FLAGS=(-e BKT_USERNAME -e BKT_TOKEN -e BKT_HOST -e BKT_AUTH_METHOD)
 fi
 
 # --- Host identity resolution (sudo-safe) ---
@@ -481,6 +501,7 @@ FROM julsemaan/code-sandbox-img:latest
 
 ARG PI_NPM_PACKAGE
 ARG PI_NPM_INSTALL_PACKAGES_JSON
+RUN command -v gh >/dev/null && command -v bkt >/dev/null || { echo "Error: gh/bkt missing. Wait for the updated code-sandbox-img to publish, then run pi-unleashed-safely --rebuild." >&2; exit 1; }
 RUN npm i -g "$PI_NPM_PACKAGE"
 
 RUN node -e 'const pkgs = JSON.parse(process.env.PI_NPM_INSTALL_PACKAGES_JSON || "[]"); if (pkgs.length) require("child_process").execFileSync("npm", ["i", "-g", ...pkgs], { stdio: "inherit" });'
@@ -854,6 +875,7 @@ docker run --rm $DOCKER_TTY_FLAGS \
   -e GH_MCP_TOKEN \
   -e MCP_UI_VIEWER=none \
   -e BB_MCP_TOKEN \
+  "${BKT_DOCKER_FLAGS[@]}" \
   "${GIT_CONFIG_DOCKER_FLAGS[@]}" \
   "${GITIGNORE_DOCKER_FLAGS[@]}" \
   -e CONTEXT7_API_KEY \
