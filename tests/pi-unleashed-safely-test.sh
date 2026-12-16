@@ -95,6 +95,7 @@ network)
 run)
   printf '%s\n' "$@" >"$DOCKER_RUN_LOG"
   printf '%s\n' "${BKT_USERNAME:-}" "${BKT_TOKEN:-}" "${BKT_HOST:-}" "${BKT_AUTH_METHOD:-}" "${BB_MCP_TOKEN:-}" >"$DOCKER_CREDENTIAL_LOG"
+  printf 'GH_TOKEN=%s\nGITHUB_TOKEN=%s\nGH_MCP_TOKEN=%s\n' "${GH_TOKEN:-}" "${GITHUB_TOKEN:-}" "${GH_MCP_TOKEN:-}" >"$DOCKER_GITHUB_CREDENTIAL_LOG"
   if [[ "$*" == *"--name pi-buildkit-"* && "${DOCKER_BUILDKIT_RACE:-0}" == 1 ]]; then
     echo 'Docker: container name is already in use' >&2
     exit 1
@@ -157,6 +158,11 @@ function run_wrapper {
     export GO_STUB_ROOT="$go_stub_root"
     export NODE_BIN="$node_bin"
     export DOCKER_CREDENTIAL_LOG="$tmp_dir/docker-credentials.log"
+    export DOCKER_GITHUB_CREDENTIAL_LOG="$tmp_dir/docker-github-credentials.log"
+    unset GH_TOKEN GITHUB_TOKEN GH_MCP_TOKEN
+    if [[ "${TEST_GH_TOKEN+x}" ]]; then export GH_TOKEN="$TEST_GH_TOKEN"; fi
+    if [[ "${TEST_GITHUB_TOKEN+x}" ]]; then export GITHUB_TOKEN="$TEST_GITHUB_TOKEN"; fi
+    if [[ "${TEST_GH_MCP_TOKEN+x}" ]]; then export GH_MCP_TOKEN="$TEST_GH_MCP_TOKEN"; fi
     unset BB_MCP_TOKEN BKT_USERNAME BKT_TOKEN BKT_HOST BKT_AUTH_METHOD
     if [[ "${TEST_BB_MCP_TOKEN+x}" ]]; then export BB_MCP_TOKEN="$TEST_BB_MCP_TOKEN"; fi
     export PI_SSH_KEY_PATH="$key"
@@ -260,6 +266,37 @@ fi
 
 # Restore the default image and generated Dockerfile for subsequent assertions.
 run_wrapper --rebuild
+
+# --- GitHub credential fallback tests ---
+run_wrapper
+assert_eq "unset GitHub credentials do not block Pi" \
+  $'GH_TOKEN=\nGITHUB_TOKEN=\nGH_MCP_TOKEN=' "$(<"$tmp_dir/docker-github-credentials.log")"
+
+TEST_GH_MCP_TOKEN=dummy-mcp run_wrapper
+assert_eq "MCP token supplies GH_TOKEN and remains unchanged" \
+  $'GH_TOKEN=dummy-mcp\nGITHUB_TOKEN=\nGH_MCP_TOKEN=dummy-mcp' "$(<"$tmp_dir/docker-github-credentials.log")"
+run_args=$(<"$docker_run_log")
+for token_name in GH_TOKEN GITHUB_TOKEN GH_MCP_TOKEN; do
+  assert_contains "$token_name is forwarded by name" "$run_args" $'-e\n'"$token_name"$'\n'
+done
+
+TEST_GH_TOKEN=dummy-gh TEST_GITHUB_TOKEN=dummy-github TEST_GH_MCP_TOKEN=dummy-mcp run_wrapper
+assert_eq "explicit GH_TOKEN wins and original tokens remain unchanged" \
+  $'GH_TOKEN=dummy-gh\nGITHUB_TOKEN=dummy-github\nGH_MCP_TOKEN=dummy-mcp' "$(<"$tmp_dir/docker-github-credentials.log")"
+assert_not_match "GitHub credentials are absent from Docker arguments" 'dummy-(gh|github|mcp)' "$(<"$docker_run_log")"
+
+TEST_GITHUB_TOKEN=dummy-github TEST_GH_MCP_TOKEN=dummy-mcp run_wrapper
+assert_eq "GITHUB_TOKEN wins over MCP when GH_TOKEN is unset" \
+  $'GH_TOKEN=dummy-github\nGITHUB_TOKEN=dummy-github\nGH_MCP_TOKEN=dummy-mcp' "$(<"$tmp_dir/docker-github-credentials.log")"
+TEST_GH_TOKEN='' TEST_GITHUB_TOKEN=dummy-github TEST_GH_MCP_TOKEN=dummy-mcp run_wrapper
+assert_eq "empty GH_TOKEN falls back to GITHUB_TOKEN" \
+  $'GH_TOKEN=dummy-github\nGITHUB_TOKEN=dummy-github\nGH_MCP_TOKEN=dummy-mcp' "$(<"$tmp_dir/docker-github-credentials.log")"
+TEST_GH_TOKEN='' TEST_GITHUB_TOKEN='' TEST_GH_MCP_TOKEN=dummy-mcp run_wrapper
+assert_eq "empty supported tokens fall back to MCP" \
+  $'GH_TOKEN=dummy-mcp\nGITHUB_TOKEN=\nGH_MCP_TOKEN=dummy-mcp' "$(<"$tmp_dir/docker-github-credentials.log")"
+TEST_GH_TOKEN='' TEST_GITHUB_TOKEN='' TEST_GH_MCP_TOKEN='' run_wrapper
+assert_eq "empty GitHub credentials do not block Pi" \
+  $'GH_TOKEN=\nGITHUB_TOKEN=\nGH_MCP_TOKEN=' "$(<"$tmp_dir/docker-github-credentials.log")"
 
 # --- Bitbucket credential derivation tests ---
 run_wrapper

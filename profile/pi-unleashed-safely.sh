@@ -112,6 +112,8 @@ Environment:
                         Only that file is mounted read-only. The agent can read
                         credentials and push without individual approvals.
                         Use revocable, repository-scoped tokens outside contexts.
+  GH_MCP_TOKEN          Fallback GitHub CLI token. First nonempty value wins:
+                        GH_TOKEN, GITHUB_TOKEN, then GH_MCP_TOKEN.
   BB_MCP_TOKEN          Optional base64-encoded Basic credential. Supplies bkt
                         and Atlassian MCP. Invalid supplied values fail without
                         printing credentials. Bitbucket Cloud scopes are required.
@@ -289,6 +291,8 @@ if [[ $BUILD_BASE -eq 1 ]]; then
   PI_BASE_IMAGE=code-sandbox-img:pi-local
   PI_SKIP_BASE_PULL=1
 fi
+
+export GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-${GH_MCP_TOKEN:-}}}"
 
 # BB_MCP_TOKEN is the shared Basic credential for bkt and Atlassian MCP.
 # Map controls before command substitution, which would otherwise drop NULs
