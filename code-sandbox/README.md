@@ -45,6 +45,27 @@ Required repository secrets:
 
 Publish the updated base image before deploying the Pi wrapper that inherits these tools. Then run `pi-unleashed-safely --rebuild` once to pull and consume it. The wrapper still installs Pi and its npm packages, so `--rebuild` updates them and `PI_NPM_PACKAGE` overrides remain supported.
 
+## Local Pi development
+
+To test an unpublished base image, run from the repository root on the Docker host:
+
+```bash
+./profile/pi-unleashed-safely.sh --dev --build-base --rebuild
+```
+
+`--build-base` builds this wrapper's checkout `code-sandbox/Dockerfile` as `code-sandbox-img:pi-local`, skips pulling that tag, and rebuilds the Pi image regardless of the 24-hour cache. It overrides `PI_BASE_IMAGE` and requires the checkout wrapper, not an installed copy. The base build uses Docker layer caching; `--rebuild` disables caching for the derived Pi image only. Without `--rebuild`, both builds can reuse layers.
+
+To use an image you have already built or loaded instead:
+
+```bash
+PI_BASE_IMAGE=code-sandbox-img:pi-forge-cli PI_SKIP_BASE_PULL=1 \
+  ./profile/pi-unleashed-safely.sh --dev --rebuild
+```
+
+`PI_BASE_IMAGE` defaults to `julsemaan/code-sandbox-img:latest`. `PI_SKIP_BASE_PULL=1` requires the selected image to exist in the wrapper's Docker daemon and prevents the base-image pull. Always use `--rebuild` when switching images, including back to the default, because the 24-hour cache does not track the base image. The derived image remains `pi-unleashed-safely:latest`; `--dev` only masks host extensions, prompts, and skills.
+
+Inside Pi, check `gh --version` and `bkt --version`. If building inside an agent sandbox, use `buildctl`, not `docker build`. Its BuildKit image store is separate from the host Docker daemon, so export and load the image into that daemon before running the wrapper.
+
 ## Pi forge authentication and rollout
 
 Pi uses `gh` for GitHub and `bkt` for Bitbucket. Jira and Confluence retain filtered Atlassian MCP access. OpenCode configuration is unchanged.

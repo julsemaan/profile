@@ -40,6 +40,10 @@ set -euo pipefail
 
 printf '%s\n' "$@" >>"$DOCKER_COMMAND_LOG"
 case "${1:-}" in
+image)
+  [[ "${2:-}" == inspect ]] || exit 1
+  exit "${DOCKER_BASE_IMAGE_EXIT:-0}"
+  ;;
 inspect)
   if [[ "${DOCKER_BUILDKIT_EXISTS:-0}" != 1 ]] && ! grep -q 'systempaths=unconfined' "$DOCKER_COMMAND_LOG"; then exit 1; fi
   if [[ "${3:-}" == '{{.Config.Image}}' ]]; then
@@ -62,7 +66,11 @@ exec)
 pull)
   ;;
 build)
-  cat >"$DOCKER_BUILD_LOG"
+  if [[ " $* " == *" -f- "* ]]; then
+    cat >"$DOCKER_BUILD_LOG"
+  else
+    exit "${DOCKER_BASE_BUILD_EXIT:-0}"
+  fi
   ;;
 create)
   echo "stub-container-id"
@@ -139,7 +147,7 @@ chmod +x "$stub_dir/sleep"
 
 function run_wrapper {
   (
-    cd "$REPO_ROOT"
+    cd "${TEST_WORKING_DIR:-$REPO_ROOT}"
     export HOME="$home"
     export PATH="$stub_dir:/usr/bin:/bin"
     export DOCKER_RUN_LOG="$docker_run_log"
@@ -181,6 +189,77 @@ NODE
     test_fail "$description" "workspace mapping payload differs"
   fi
 }
+
+# --- Base image selection and pull suppression tests ---
+run_wrapper
+assert_contains "default base image is pulled" "$(<"$docker_command_log")" $'pull\njulsemaan/code-sandbox-img:latest\n'
+assert_contains "default base image is passed as a build argument" "$(<"$docker_command_log")" 'PI_BASE_IMAGE=julsemaan/code-sandbox-img:latest'
+assert_contains "Dockerfile declares base image argument before FROM" "$(<"$docker_build_log")" $'ARG PI_BASE_IMAGE\nFROM ${PI_BASE_IMAGE}'
+
+rm -f "$docker_command_log"
+run_wrapper
+assert_not_match "fresh cache skips pull and build" '^(pull|build)$' "$(<"$docker_command_log")"
+
+rm -f "$docker_command_log"
+PI_BASE_IMAGE=local/pi-base:test run_wrapper --rebuild
+assert_contains "custom base image is pulled" "$(<"$docker_command_log")" $'pull\nlocal/pi-base:test\n'
+assert_contains "custom base image is passed as a build argument" "$(<"$docker_command_log")" 'PI_BASE_IMAGE=local/pi-base:test'
+
+rm -f "$docker_command_log"
+PI_BASE_IMAGE=local/pi-base:test PI_SKIP_BASE_PULL=1 run_wrapper --rebuild
+commands=$(<"$docker_command_log")
+assert_contains "pull suppression checks the local image" "$commands" $'image\ninspect\nlocal/pi-base:test\n'
+assert_not_match "pull suppression never pulls" '^pull$' "$commands"
+assert_contains "--rebuild still forces an uncached build with a fresh stamp" "$commands" $'build\n--no-cache\n'
+assert_contains "local base image is passed to the build" "$commands" 'PI_BASE_IMAGE=local/pi-base:test'
+
+rm -f "$docker_command_log" "$docker_build_log" "$docker_run_log"
+if PI_BASE_IMAGE=local/missing:test PI_SKIP_BASE_PULL=1 DOCKER_BASE_IMAGE_EXIT=1 run_wrapper --rebuild >"$tmp_dir/missing-base.log" 2>&1; then
+  test_fail "missing local base image fails" "wrapper succeeded"
+else
+  test_pass "missing local base image fails"
+fi
+assert_contains "missing image diagnostic names the selected image" "$(<"$tmp_dir/missing-base.log")" 'local/missing:test'
+assert_not_match "missing local image never pulls, builds, or launches" '^(pull|build|run)$' "$(<"$docker_command_log")"
+
+# --build-base bypasses a fresh stamp and uses the checkout, not the working directory.
+rm -f "$docker_command_log"
+TEST_WORKING_DIR="$tmp_dir" PI_BASE_IMAGE=registry/ignored:test run_wrapper --dev --build-base
+commands=$(<"$docker_command_log")
+assert_contains "--build-base builds the checkout Dockerfile with its repository context" "$commands" \
+  $'build\n-f\n'"$REPO_ROOT/code-sandbox/Dockerfile"$'\n-t\ncode-sandbox-img:pi-local\n'"$REPO_ROOT"$'\n'
+assert_eq "--build-base builds both base and Pi images despite a fresh stamp" "2" "$(grep -c '^build$' "$docker_command_log")"
+assert_contains "--build-base selects its local tag over the environment override" "$commands" 'PI_BASE_IMAGE=code-sandbox-img:pi-local'
+assert_not_match "--build-base never pulls or passes the flag to Pi" '^(pull|--build-base)$' "$commands"
+assert_not_match "base build uses Docker layer caching by default" '^--no-cache$' "$commands"
+
+rm -f "$docker_command_log"
+run_wrapper --build-base --rebuild
+assert_contains "--build-base preserves --rebuild for the derived image" "$(<"$docker_command_log")" $'build\n--no-cache\n'
+
+rm -f "$docker_command_log" "$docker_run_log"
+DOCKER_BASE_BUILD_EXIT=1 assert_fail "base build failure stops the wrapper" run_wrapper --build-base
+assert_eq "failed base build prevents derived build" "1" "$(grep -c '^build$' "$docker_command_log")"
+assert_not_match "failed base build prevents launch" '^run$' "$(<"$docker_command_log")"
+
+mkdir -p "$tmp_dir/installed-wrapper"
+cp "$REPO_ROOT/profile/pi-unleashed-safely.sh" "$tmp_dir/installed-wrapper/pi-unleashed-safely.sh"
+ln -s "$REPO_ROOT/profile/gwt" "$tmp_dir/installed-wrapper/gwt"
+rm -f "$docker_command_log"
+if test_wrapper="$tmp_dir/installed-wrapper/pi-unleashed-safely.sh" run_wrapper --build-base >"$tmp_dir/missing-dockerfile.log" 2>&1; then
+  test_fail "--build-base requires a checkout" "wrapper succeeded"
+else
+  test_pass "--build-base requires a checkout"
+fi
+assert_contains "missing checkout diagnostic explains the requirement" "$(<"$tmp_dir/missing-dockerfile.log")" 'code-sandbox/Dockerfile'
+if [[ ! -e "$docker_command_log" ]]; then
+  test_pass "missing checkout fails before Docker runs"
+else
+  test_fail "missing checkout fails before Docker runs" "Docker was invoked"
+fi
+
+# Restore the default image and generated Dockerfile for subsequent assertions.
+run_wrapper --rebuild
 
 # --- Bitbucket credential derivation tests ---
 run_wrapper
@@ -448,7 +527,7 @@ assert_contains "base image pins avivsinai Bitbucket CLI" "$base_dockerfile" 'BK
 assert_contains "base image downloads the intended bkt project" "$base_dockerfile" 'https://github.com/avivsinai/bitbucket-cli/releases/download/'
 assert_contains "forge archives are checked before extraction" "$base_dockerfile" 'sha256sum -c -;'
 assert_contains "Pi rebuild explains missing forge tools" "$(<"$docker_build_log")" 'Error: gh/bkt missing.'
-assert_contains "Pi image inherits shared tooling" "$(<"$docker_build_log")" 'FROM julsemaan/code-sandbox-img:latest'
+assert_contains "Pi image inherits selected shared tooling" "$(<"$docker_build_log")" "FROM \${PI_BASE_IMAGE}"
 assert_not_match "Pi image does not reinstall shared tooling" 'buildkit|buildctl|DOCKER_VERSION|ENV EDITOR' "$(<"$docker_build_log")"
 run_wrapper
 run_args=$(<"$docker_run_log")
