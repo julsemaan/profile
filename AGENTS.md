@@ -142,7 +142,7 @@ Located at the repository root, the `.pi/` directory configures the pi coding ag
 
 - **`settings.json`** — Default provider/model (`openai-codex/gpt-6-luna`), enabled models, compaction, and `packages` array for managed pi packages. `install` deploys this file to `~/.pi/agent/settings.json`.
 - **`models.json`** — Provider overrides; keep the file shaped as `{"providers": {}}` because pi rejects an empty object. The context window cap lives in the extension below.
-- **`mcp.json`** — MCP server definitions (Context7 docs, Playwright, GitHub MCP, Bitbucket MCP).
+- **`mcp.json`** — Playwright and filtered `atlassian` MCP for Jira/Confluence. GitHub uses `gh`; Bitbucket Cloud uses `bkt` from `avivsinai/bitbucket-cli`, directly through shell tools. The Pi wrapper derives `bkt` credentials from `BB_MCP_TOKEN` while retaining that token for Atlassian. No forge MCP fallback is available. Publish the updated base image, then run `pi-unleashed-safely --rebuild` before using migrated workflows. OpenCode is unchanged.
 - **`extensions/`** — Custom pi extensions (todo tracking,
   build-plan mode, question asking, model-profile integration, modes switcher,
   context window cap). The cap clamps every model's context window to 272K so

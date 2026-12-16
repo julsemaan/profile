@@ -1,19 +1,19 @@
 {
   "mcpServers": {
-    "github": {
-      "url": "https://api.githubcopilot.com/mcp/",
-      "headers": {
-        "Authorization": "Bearer $env:GH_MCP_TOKEN",
-        "X-MCP-Features": "mcp_apps_disable_form_deferral"
-      },
-      "lifecycle": "lazy"
-    },
-    "bitbucket": {
-      "url": "https://mcp.atlassian.com/v2/mcp",
+    "atlassian": {
+      "url": "https://mcp.atlassian.com/v2/mcp?tools=all",
       "headers": {
         "Authorization": "Basic $env:BB_MCP_TOKEN"
       },
-      "lifecycle": "lazy"
+      "lifecycle": "lazy",
+      "description": "Jira and Confluence access.",
+      "includeTools": [
+        "*Jira*",
+        "*Confluence*",
+        "getAccessibleAtlassianResources",
+        "atlassianUserInfo",
+        "getContentFormatGuide"
+      ]
     },
     "playwright": {
       "command": "playwright-mcp",

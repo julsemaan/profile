@@ -123,27 +123,30 @@ else
   test_fail "models.json schema check" "no parser available (node, python3, jq)"
 fi
 
-# 7. mcp.json uses portable token headers and disables GitHub write-form deferral
-if command -v node >/dev/null 2>&1; then
-  if node -e "const c=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); const g=c.mcpServers?.github; if(g?.headers?.['X-MCP-Features']!=='mcp_apps_disable_form_deferral'||g.headers.Authorization!=='Bearer \$env:GH_MCP_TOKEN'||'auth' in g||'bearerTokenEnv' in g) process.exit(1)" "$mcp_json" 2>/dev/null; then
-    test_pass ".pi/mcp.json uses compatible GitHub auth and feature headers (node)"
-  else
-    test_fail ".pi/mcp.json uses compatible GitHub auth and feature headers (node)" "invalid JSON or incompatible GitHub auth or headers"
-  fi
-elif command -v python3 >/dev/null 2>&1; then
-  if python3 -c "import json,sys; c=json.load(open(sys.argv[1])); g=c['mcpServers']['github']; assert g['headers']['X-MCP-Features'] == 'mcp_apps_disable_form_deferral'; assert g['headers']['Authorization'] == 'Bearer \$env:GH_MCP_TOKEN'; assert 'auth' not in g and 'bearerTokenEnv' not in g" "$mcp_json" 2>/dev/null; then
-    test_pass ".pi/mcp.json uses compatible GitHub auth and feature headers (python3)"
-  else
-    test_fail ".pi/mcp.json uses compatible GitHub auth and feature headers (python3)" "invalid JSON or incompatible GitHub auth or headers"
-  fi
-elif command -v jq >/dev/null 2>&1; then
-  if jq -e '.mcpServers.github | .headers["X-MCP-Features"] == "mcp_apps_disable_form_deferral" and .headers.Authorization == "Bearer $env:GH_MCP_TOKEN" and (has("auth") | not) and (has("bearerTokenEnv") | not)' "$mcp_json" >/dev/null 2>&1; then
-    test_pass ".pi/mcp.json uses compatible GitHub auth and feature headers (jq)"
-  else
-    test_fail ".pi/mcp.json uses compatible GitHub auth and feature headers (jq)" "invalid JSON or incompatible GitHub auth or headers"
-  fi
+# 7. Pi exposes only Jira/Confluence flat tools, not forge MCP.
+if node - "$mcp_json" <<'NODE'; then
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const servers = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')).mcpServers;
+assert.deepEqual(Object.keys(servers).sort(), ['atlassian', 'playwright']);
+const a = servers.atlassian;
+assert.equal(a.url, 'https://mcp.atlassian.com/v2/mcp?tools=all');
+assert.equal(a.headers.Authorization, 'Basic $env:BB_MCP_TOKEN');
+assert.equal(a.lifecycle, 'lazy');
+assert.deepEqual(a.includeTools, [
+  '*Jira*', '*Confluence*', 'getAccessibleAtlassianResources',
+  'atlassianUserInfo', 'getContentFormatGuide',
+]);
+const allowed = name => a.includeTools.some(pattern =>
+  new RegExp('^' + pattern.split('*').join('.*') + '$').test(name));
+for (const name of ['getJiraIssue', 'searchJiraIssuesUsingJql', 'getConfluencePage', 'searchConfluenceUsingCql']) assert.ok(allowed(name), name);
+for (const name of ['discover', 'executeRead', 'executeWrite', 'executeDestructive',
+  'listBitbucketRepoPullRequests', 'createBitbucketRepoPullRequest',
+  'search', 'fetch', 'getTeamworkGraph', 'getLoomVideo']) assert.ok(!allowed(name), name);
+NODE
+  test_pass ".pi/mcp.json restricts Atlassian to Jira and Confluence"
 else
-  test_fail "mcp.json GitHub header check" "no parser available (node, python3, jq)"
+  test_fail ".pi/mcp.json restricts Atlassian to Jira and Confluence" "invalid server or allowlist"
 fi
 
 # 8. Headless browser: the MCP entry and the image browsers must stay paired
@@ -215,21 +218,17 @@ else
 fi
 assert_contains "profile install invokes policy deployment" "$(<"$install_file")" "install_pi_buildkit_apparmor \"\$d\""
 
-# Atlassian v2 keeps each client's Basic-auth interpolation.
+# OpenCode keeps its existing Atlassian connection and auth interpolation.
 if node - "$REPO_ROOT" <<'NODE'; then
 const fs = require('fs');
 const root = process.argv[2];
-for (const [file, key, auth] of [
-  ['.pi/mcp.json', 'mcpServers', 'Basic $env:BB_MCP_TOKEN'],
-  ['.opencode/opencode.json', 'mcp', 'Basic {env:BB_MCP_TOKEN}'],
-]) {
-  const server = JSON.parse(fs.readFileSync(root + '/' + file, 'utf8'))[key].bitbucket;
-  if (server.url !== 'https://mcp.atlassian.com/v2/mcp' || server.headers.Authorization !== auth) process.exit(1);
-}
+const server = JSON.parse(fs.readFileSync(root + '/.opencode/opencode.json', 'utf8')).mcp.bitbucket;
+if (server.url !== 'https://mcp.atlassian.com/v2/mcp' ||
+    server.headers.Authorization !== 'Basic {env:BB_MCP_TOKEN}') process.exit(1);
 NODE
-  test_pass "Atlassian clients use v2 and preserve Basic auth"
+  test_pass "OpenCode preserves Atlassian v2 and Basic auth"
 else
-  test_fail "Atlassian clients use v2 and preserve Basic auth" "endpoint or auth changed"
+  test_fail "OpenCode preserves Atlassian v2 and Basic auth" "endpoint or auth changed"
 fi
 
 test_summary
