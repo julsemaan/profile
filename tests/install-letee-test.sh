@@ -12,13 +12,13 @@ cat >"$fixture/bin/curl" <<'STUB'
 #!/bin/sh
 set -eu
 [ "$#" -eq 2 ] && [ "$1" = -LsSf ] &&
-  [ "$2" = https://raw.githubusercontent.com/julsemaan/letee/tmux-preview-plus-image-paste/install.sh ] || exit 1
+  [ "$2" = https://raw.githubusercontent.com/julsemaan/letee/main/install.sh ] || exit 1
 [ -z "${LETEE_VERSION-}${UV_TOOL_DIR-}${XDG_DATA_HOME-}" ] && [ "$SHELL" = /bin/zsh ] || exit 1
 printf 'download\n' >> "$HOME/downloads"
 [ ! -f "$HOME/fail-download" ] || exit 22
 cat <<'INSTALLER'
 set -eu
-[ "$#" -eq 2 ] && [ "$1" = --branch ] && [ "$2" = tmux-preview-plus-image-paste ] || exit 1
+[ "$#" -eq 0 ] || exit 1
 bin="$HOME/.local/bin"
 tool="$HOME/.local/share/letee/tools/letee"
 if [ -f "$HOME/installs" ]; then
@@ -31,7 +31,7 @@ else
   ln -s "$tool/bin/letee" "$bin/letee"
   ln -s "$tool/bin/agent-status" "$bin/agent-status"
 fi
-printf '%s\n' "$2" >> "$HOME/installs"
+printf 'installed\n' >> "$HOME/installs"
 INSTALLER
 STUB
 chmod +x "$fixture/bin/curl"
@@ -52,9 +52,9 @@ printf 'exit 99\n' >"$fixture/startup"
 export BASH_ENV="$fixture/startup"
 
 install_letee_for_user "$fixture/fresh" fresh "$helper" /bin/zsh
-[[ $(<"$fixture/fresh/installs") == tmux-preview-plus-image-paste ]]
+[[ $(<"$fixture/fresh/installs") == installed ]]
 install_letee_for_user "$fixture/fresh" fresh "$helper" /bin/zsh
-[[ $(<"$fixture/fresh/installs") == $'tmux-preview-plus-image-paste\ntmux-preview-plus-image-paste' ]]
+[[ $(<"$fixture/fresh/installs") == $'installed\ninstalled' ]]
 
 home="$fixture/editable"
 mkdir -p "$home/.local/bin" "$home/custom tools/letee/bin" "$home/checkout"
@@ -74,5 +74,5 @@ for user in failure next; do
   install_letee_for_user "$fixture/$user" "$user" "$helper" /bin/zsh
 done 2>"$fixture/errors"
 grep -Fxq 'Letee installation failed for failure' "$fixture/errors"
-[[ $(<"$fixture/next/installs") == tmux-preview-plus-image-paste ]]
+[[ $(<"$fixture/next/installs") == installed ]]
 printf 'Letee installer tests passed\n'
