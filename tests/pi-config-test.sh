@@ -35,6 +35,20 @@ else
   test_fail "install syncs settings.json to ~/.pi/agent" "settings.json not in exact_sync_files"
 fi
 
+assert_success "install syncs keybindings.json to ~/.pi/agent" \
+  grep -Eq '^[[:space:]]*exact_sync_files="([^" ]+ )*keybindings\.json([ "])' "$install_file"
+
+if node - "$REPO_ROOT/.pi/keybindings.json" <<'NODE'; then
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const bindings = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+assert.deepEqual(bindings['tui.altScreen.bottom'], ['ctrl+r', 'ctrl+end']);
+NODE
+  test_pass ".pi/keybindings.json jumps to the transcript end with Ctrl+R or Ctrl+End"
+else
+  test_fail ".pi/keybindings.json jumps to the transcript end with Ctrl+R or Ctrl+End" "missing or incorrect tui.altScreen.bottom binding"
+fi
+
 # 4. Model default and managed packages live in settings.json
 if grep -q '"defaultModel": "gpt-6-luna"' "$settings_json"; then
   test_pass ".pi/settings.json defaults to gpt-6-luna"
