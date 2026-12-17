@@ -17,8 +17,8 @@ const require = createRequire("/usr/local/lib/node_modules/@earendil-works/pi-co
 const { createJiti } = require("jiti");
 const { createMcpAdapter, MCP_RUNTIME_TOOL_CALL_EVENT } = await createJiti(import.meta.url).import("/usr/local/lib/node_modules/pi-mcp-adapter/index.ts");
 
-const allowed = ["getJiraIssue", "searchConfluenceUsingCql", "getAccessibleAtlassianResources", "atlassianUserInfo", "getContentFormatGuide"];
-const excluded = ["getBitbucketRepositories", "execute", "discover", "search", "fetch", "executeRead", "executeWrite", "executeDestructive", "searchAtlassian", "getTeamworkGraphContext", "getLoomVideo"];
+const allowed = ["getJiraIssue", "searchConfluenceUsingCql", "getAccessibleAtlassianResources", "atlassianUserInfo", "getContentFormatGuide", "search"];
+const excluded = ["getBitbucketRepositories", "execute", "discover", "fetch", "executeRead", "executeWrite", "executeDestructive", "searchAtlassian", "getTeamworkGraphContext", "getLoomVideo"];
 const names = [...allowed, ...excluded];
 
 test("Atlassian includeTools blocks actual proxy, runtime-event and Pi deferred calls before tools/call", { timeout: 60_000 }, async (t) => {

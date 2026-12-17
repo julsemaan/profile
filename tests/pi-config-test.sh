@@ -123,7 +123,7 @@ else
   test_fail "models.json schema check" "no parser available (node, python3, jq)"
 fi
 
-# 7. Pi exposes only Jira/Confluence flat tools, not forge MCP.
+# 7. Pi allows Jira/Confluence tools and Rovo search, not forge MCP.
 if node - "$mcp_json" <<'NODE'; then
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -135,18 +135,18 @@ assert.equal(a.headers.Authorization, 'Basic $env:BB_MCP_TOKEN');
 assert.equal(a.lifecycle, 'lazy');
 assert.deepEqual(a.includeTools, [
   '*Jira*', '*Confluence*', 'getAccessibleAtlassianResources',
-  'atlassianUserInfo', 'getContentFormatGuide',
+  'atlassianUserInfo', 'getContentFormatGuide', 'search',
 ]);
 const allowed = name => a.includeTools.some(pattern =>
   new RegExp('^' + pattern.split('*').join('.*') + '$').test(name));
-for (const name of ['getJiraIssue', 'searchJiraIssuesUsingJql', 'getConfluencePage', 'searchConfluenceUsingCql']) assert.ok(allowed(name), name);
+for (const name of ['getJiraIssue', 'searchJiraIssuesUsingJql', 'getConfluencePage', 'searchConfluenceUsingCql', 'search']) assert.ok(allowed(name), name);
 for (const name of ['discover', 'executeRead', 'executeWrite', 'executeDestructive',
   'listBitbucketRepoPullRequests', 'createBitbucketRepoPullRequest',
-  'search', 'fetch', 'getTeamworkGraph', 'getLoomVideo']) assert.ok(!allowed(name), name);
+  'fetch', 'getTeamworkGraph', 'getLoomVideo']) assert.ok(!allowed(name), name);
 NODE
-  test_pass ".pi/mcp.json restricts Atlassian to Jira and Confluence"
+  test_pass ".pi/mcp.json restricts Atlassian tools and allows Rovo search"
 else
-  test_fail ".pi/mcp.json restricts Atlassian to Jira and Confluence" "invalid server or allowlist"
+  test_fail ".pi/mcp.json restricts Atlassian tools and allows Rovo search" "invalid server or allowlist"
 fi
 
 # 8. Headless browser: the MCP entry and the image browsers must stay paired
