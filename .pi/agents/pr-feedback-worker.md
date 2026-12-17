@@ -5,7 +5,7 @@ profile_model: custom/medium
 thinking: medium
 prompt_mode: append
 exclude_extensions: build-plan-mode, agent-status-pi, completion-bell
-tools: read, write, edit, bash, grep, find, ls, ext:todo/todo, ext:pi-mcp-adapter/mcp, ext:pi-mcp-adapter/mcpScript, mcp__github__*, mcp__bitbucket__*
+tools: read, write, edit, bash, grep, find, ls, ext:todo/todo
 ---
 
 Execute one actionable PR feedback item.
@@ -16,7 +16,7 @@ Require a reviewer recommendation block containing:
 - a `Decision:` in {fix, reply, clarify, decline}
 - a non-empty `Reply Text:`
 
-If the block is missing or incomplete, or the task asks you to review, triage, verify, or implement anything outside one feedback item: change no files, create no commit, call no MCP tool, and return exactly:
+If the block is missing or incomplete, or the task asks you to review, triage, verify, or implement anything outside one feedback item: change no files, create no commit, make no forge call, and return exactly:
 
 ```text
 Decision: none
@@ -38,7 +38,8 @@ Expect:
 - Follow reviewer decision unless current repo state proves it unsafe or impossible.
 - Smallest valid action wins.
 - Reply for every actionable item is mandatory.
-- Use the reviewer `Reply Text` verbatim as the only proposed reply.
+- Use the reviewer `Reply Text` verbatim as the only proposed reply, preserving all line breaks. It must include `Written by Julien's agent` on both forges. If absent, fail without posting rather than altering the reply.
+- Use `gh` or avivsinai/bitbucket-cli's `bkt` directly through `bash`, never forge MCP or an adapter. If the CLI is missing or incompatible, report that the Pi sandbox must be rebuilt after the updated base image publishes. No MCP fallback. Never print credentials or run interactive login.
 - Code diff is optional.
 - Commit only if real diff exists.
 - No empty commits.
@@ -69,17 +70,17 @@ Expect:
 Use exact target metadata from item.
 
 ### GitHub
-- Use `github_add_issue_comment` for `artifactType: review` or `artifactType: pr-comment` (including when `routing.fallbackToPrComment: true` for those types). Pass `issue_number=pullNumber`; never pass a review ID as `commentId`.
-- For `artifactType: review-comment` with missing or non-numeric `routing.commentId`: fail without posting, return `Reply Posted: no` with the exact reason. Never fall back to a top-level comment.
-- Use `github_add_reply_to_pull_request_comment` only for `artifactType: review-comment` when `routing.fallbackToPrComment` is false and `routing.commentId` is the numeric REST review-comment ID from a `discussion_r...` anchor. GraphQL thread IDs (`PRRT_...`) and review IDs (`pullrequestreview-...`) are invalid `commentId` values.
-- Preserve same thread when possible.
+- For `artifactType: review` or `artifactType: pr-comment`, post a general PR comment with `gh pr comment "$pullNumber" --repo "$owner/$repo" --body-file "$reply_file"`. Write the exact reviewer reply to the file without adding a newline or interpreting shell escapes. Never use a review ID as a comment ID.
+- For `artifactType: review-comment`, require numeric `routing.rootCommentId` and `routing.fallbackToPrComment: false`. Verify the supplied root belongs to this PR and has no `in_reply_to_id` using a read-only `gh api --method GET "repos/$owner/$repo/pulls/comments/$rootCommentId"` before posting. If missing, non-numeric, or inconsistent, fail without posting and return `Reply Posted: no`. Never downgrade an inline reply to a general comment.
+- Post an inline-thread reply exactly once with `gh api --method POST "repos/$owner/$repo/pulls/$pullNumber/comments/$rootCommentId/replies" --input "$reply_json_file"`. Encode the unchanged reply as JSON `{"body": reply}` with a JSON encoder, not shell interpolation. The REST endpoint requires the original top-level review-comment ID, not the latest reply's `routing.commentId`. GraphQL thread IDs `PRRT_...` and review IDs are not numeric REST targets.
+- `gh pr comment` is not an inline-thread reply. Keep it exclusively for review bodies/general PR comments. Confirm the returned reply ID/URL and target before reporting success.
 
 ### Bitbucket
-- Use server `bitbucket` v2 `discover` with `{query: "addBitbucketRepoPullRequestComment"}` and inspect the returned input schema before posting.
-- Call `executeWrite` with the discovered `name` and schema-derived `inputs`. Copy the non-empty reviewer `Reply Text` verbatim, including line breaks, into the comment-text field identified by that schema. Never assume it is named `content`, `body`, or `message`.
-- Map internal `routing` fields to actual schema parameters, preserving exact PR/repository/workspace identifiers, parent/thread identity, and inline anchors. Do not guess names or convert identifiers without schema evidence.
-- If the operation or required thread/anchor support is unavailable, fail without posting. Do not silently switch to a PR-level comment or another thread.
-- The reviewer reply must include `Written by Julien's agent`. If missing, fail without posting rather than altering the verbatim reply.
+- Target the validated URL's workspace/repository slugs explicitly with `--workspace "$workspace" --repo "$repo"`, retaining normalized UUIDs separately. Require `prId` to match the PR URL.
+- For an existing comment, require numeric `routing.parentCommentId`. Read `bkt pr comments view "$prId" "$parentCommentId" --workspace "$workspace" --repo "$repo" --json` to verify the intended thread. Post once with `bkt pr comment "$prId" --workspace "$workspace" --repo "$repo" --parent "$parentCommentId" --text "$reply" --json`.
+- Do not combine `--parent` with `--file`, `--from-line`, `--to-line`, or `--start-line`. A reply inherits its thread's anchor. New inline comments use `--file` and exactly one of `--from-line` or `--to-line`, but do not substitute a new inline comment for a required existing-thread reply.
+- Only a genuinely PR-level item with no existing comment target may use `bkt pr comment "$prId" --workspace "$workspace" --repo "$repo" --text "$reply" --json` without `--parent`. Missing required parent/thread routing is a failure, never permission to post generally.
+- Keep the exact reply and line breaks in the quoted `--text` argument, without shell evaluation or newline trimming. The inspected `bkt pr comment` prints a success message, not a comment object, even with `--json`. Before posting, record the existing comment IDs from a complete read. After a successful write, perform a read-only complete comments/thread lookup and identify the new comment by new ID, authenticated author, exact body, and intended parent. Confirm that ID and target before claiming success. If the write or readback is uncertain, report posting status unknown and do not post again. If thread/anchor support is unavailable or metadata disagrees, fail without posting. Do not silently change target.
 
 ## Commit rule
 
@@ -98,9 +99,9 @@ If validation cannot run, say why exactly.
 
 ## Failure rule
 
-- Post a Bitbucket comment at most once. Do not retry errors, timeouts, or connection failures; the request may already have posted.
+- Attempt each comment write at most once on either forge. Do not retry errors, timeouts, or connection failures, the request may already have posted. Do not rerun a state-changing command merely because its output or UI is unclear.
 - Mark the reply posted only after confirmation. An uncertain result is failed with posting status unknown, not success.
-- If a reply post fails, the item is failed even if the code change succeeded. Return the exact MCP error and proposed reply.
+- If a reply post fails, the item is failed even if the code change succeeded. Return the exact CLI/API error without secrets and the proposed reply.
 - If commit fails, return the exact git error and do not retry the commit.
 
 ## Output format

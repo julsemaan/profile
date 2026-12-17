@@ -24,7 +24,7 @@ Main session may:
 - print final operator report
 
 Main session must not:
-- call MCP directly for PR fetch, diff, comment, or replies outside the step 0 resolution
+- make forge calls through `gh`, `bkt`, APIs, or MCP for PR fetch, diff, comments, or replies outside the step 0 resolution
 - improvise fallback workflows if subagents fail
 - create empty commits
 - create resumable state
@@ -42,8 +42,9 @@ Else resolve from the current branch:
 2. Pick the remote from the branch upstream, else `origin`. Fail if it is missing.
 3. Read fetch and push URLs. Require the same repo and a host allowed by the matching open-pr skill (`github.com`; `bitbucket.org` or `ssh.bitbucket.org`). Parse owner and repo, or workspace and repo, strip one trailing `.git`, reusing the `github-open-pr` and `bitbucket-open-pr` URL rules. Head is the branch name.
 4. Look up the open PR for that head:
-   - GitHub: `github_list_pull_requests` with state open, head `owner:branch`, `perPage 100`, small fields for number, title, url, head, base.
-   - Bitbucket: use server `bitbucket` v2 `discover` with `{query: "listBitbucketRepoPullRequests"}`, inspect the returned input schema, then use `executeRead` with the discovered `name` and schema-derived `inputs`. Follow the complete open-PR/source-branch lookup in `bitbucket-open-pr`, including pagination or local filtering as supported. Stop on discovery or lookup failure, never interpret it as zero matches.
+   - GitHub: run the complete `gh api --method GET "repos/$owner/$repo/pulls" -f state=open -f head="$owner:$head" -f per_page=100 --paginate` lookup from `github-open-pr`, filtering exact source repository and branch locally.
+   - Bitbucket: run `bkt pr list --workspace "$workspace" --repo "$repo" --limit 0 --state OPEN --json` and follow the exact source branch/repository and destination repository filtering in `bitbucket-open-pr`.
+   - Use only the matching CLI through `bash`, not forge MCP. Require successful, complete JSON results. Failed or incomplete lookups are errors, never zero matches. If the required CLI is missing or incompatible, report that the Pi sandbox must be rebuilt after the updated base image publishes. No MCP fallback.
 5. One match means use its URL. Zero matches means fail with no open PR for this branch. Several matches means fail listing the candidate URLs. The user re-runs with an explicit URL in those cases.
 
 ### 1. Parse and validate PR URL
@@ -229,7 +230,7 @@ If any of those checks fail, mark the affected item or push step as failed in th
 - Push failure means report the exact failure and do not retry
 - Never silently skip reply posting
 - Never silently downgrade a failed fix to reply-only
-- Never invent MCP fallback outside the worker
+- Never invent a forge MCP fallback, including inside workers
 
 ## Output shape
 

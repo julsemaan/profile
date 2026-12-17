@@ -48,9 +48,11 @@ buildctl build --frontend dockerfile.v0 \
 
 Before any worktree operation, load the `gwt` skill. Use `gwt` instead of direct `git worktree` commands. 
 
-## Confluence
+## Forge and Atlassian access
 
-When trying to access pages hosted on Confluence, use the `bitbucket` MCP server.
+Use `gh` for GitHub and `bkt` from `avivsinai/bitbucket-cli` for Bitbucket Cloud through the shell tool. Use the `atlassian` MCP server for Jira and Confluence only. Never fall back to forge MCP tools. If a CLI is missing, report that the updated base image must publish first, then the user must run `pi-unleashed-safely --rebuild`.
+
+`gh` uses `GH_TOKEN`, then `GITHUB_TOKEN`. The Pi wrapper derives `bkt` Basic-auth credentials from `BB_MCP_TOKEN`, which remains unchanged for Atlassian MCP. Do not print credentials or place them in command arguments. No interactive login or host CLI config mount is required. Shell-capable agents rely on read-only instructions, not a technical security boundary.
 
 ## Commit messages
 

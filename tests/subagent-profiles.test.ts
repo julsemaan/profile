@@ -16,30 +16,26 @@ it("excludes completion bells and retains existing exclusions for repository age
  }
 });
 
-it("allows native MCP calls only for the servers each restricted agent needs", () => {
- for (const [agent, servers] of [
-  ["pr-feedback-analyzer", ["github", "bitbucket"]],
-  ["pr-feedback-worker", ["github", "bitbucket"]],
-  ["web-performance-auditor", ["playwright"]],
- ] as const) {
+it("uses shell access for forge agents and retains Playwright MCP permissions", () => {
+ for (const agent of ["pr-feedback-analyzer", "pr-feedback-worker"]) {
   const content = readFileSync(`.pi/agents/${agent}.md`, "utf8");
   const tools = content.match(/^tools: (.+)$/m)![1].split(", ");
-  assert.deepEqual(tools.filter(t => t.startsWith("mcp__")), servers.map(s => `mcp__${s}__*`), agent);
+  assert.ok(tools.includes("bash"), agent);
   assert.ok(tools.includes("ext:todo/todo"), agent);
-  assert.ok(tools.includes("ext:pi-mcp-adapter/mcp"), agent);
+  assert.ok(!tools.some(t => /mcp|mcpScript/.test(t)), agent);
  }
+ const browserTools = readFileSync(".pi/agents/web-performance-auditor.md", "utf8").match(/^tools: (.+)$/m)![1].split(", ");
+ assert.ok(browserTools.includes("mcp__playwright__*"));
+ assert.ok(browserTools.includes("ext:pi-mcp-adapter/mcp"));
  const analyzer = readFileSync(".pi/agents/pr-feedback-analyzer.md", "utf8");
- assert.doesNotMatch(analyzer.match(/^tools: (.+)$/m)![1], /\b(read|write|edit|bash)\b/);
+ assert.match(analyzer, /read-only/i);
+ assert.doesNotMatch(analyzer.match(/^tools: (.+)$/m)![1], /\b(write|edit)\b/);
  const reviewer = readFileSync(".pi/agents/pr-feedback-reviewer.md", "utf8");
  assert.equal(reviewer.match(/^tools: (.+)$/m)![1], "read, grep, find, ls, ext:todo/todo");
 });
 
-it("uses v2 discovery instead of legacy Bitbucket payloads", () => {
+it("preserves OpenCode v2 discovery instead of legacy Bitbucket payloads", () => {
  for (const file of [
-  ".pi/skills/bitbucket-open-pr/SKILL.md",
-  ".pi/skills/pr-feedback/SKILL.md",
-  ".pi/agents/pr-feedback-analyzer.md",
-  ".pi/agents/pr-feedback-worker.md",
   ".opencode/agent/bitbucket-pr-review.md",
   ".opencode/agent/update-bitbucket-pipe-pr.md",
  ]) {
@@ -51,6 +47,32 @@ it("uses v2 discovery instead of legacy Bitbucket payloads", () => {
    assert.ok(content.includes("`Written by Julien's agent`"), file);
   }
  }
+});
+
+it("keeps CLI feedback routing and complete-lookup safety instructions", () => {
+ const analyzer = readFileSync(".pi/agents/pr-feedback-analyzer.md", "utf8");
+ const worker = readFileSync(".pi/agents/pr-feedback-worker.md", "utf8");
+ const github = readFileSync(".pi/skills/github-open-pr/SKILL.md", "utf8");
+ const bitbucket = readFileSync(".pi/skills/bitbucket-open-pr/SKILL.md", "utf8");
+ const feedback = readFileSync(".pi/skills/pr-feedback/SKILL.md", "utf8");
+ for (const content of [analyzer, worker]) assert.match(content, /rootCommentId/);
+ assert.match(worker, /Written by Julien's agent/);
+ assert.match(analyzer, /pageInfo/);
+ assert.match(analyzer, /endCursor/);
+ assert.match(analyzer, /comments/);
+ assert.match(worker, /comments\/.*replies/);
+ assert.match(worker, /--parent/);
+ assert.match(github, /--paginate/);
+ assert.match(github, /head\.ref/);
+ assert.match(github, /head\.repo\.full_name/);
+ assert.match(github, /gh pr create --repo.*--base.*--head/);
+ assert.match(bitbucket, /--limit 0 --state OPEN --json/);
+ for (const content of [github, bitbucket]) {
+  assert.match(content, /Push exactly once/);
+  assert.match(content, /uncertain/);
+  assert.match(content, /duplicate lookup/i);
+ }
+ assert.match(feedback, /forge.*outside.*step 0/i);
 });
 
 it("advertises live native Agent routing with explicit thinking and project precedence without tool interception", async () => {

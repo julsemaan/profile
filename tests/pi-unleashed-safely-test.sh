@@ -40,6 +40,10 @@ set -euo pipefail
 
 printf '%s\n' "$@" >>"$DOCKER_COMMAND_LOG"
 case "${1:-}" in
+image)
+  [[ "${2:-}" == inspect ]] || exit 1
+  exit "${DOCKER_BASE_IMAGE_EXIT:-0}"
+  ;;
 inspect)
   if [[ "${DOCKER_BUILDKIT_EXISTS:-0}" != 1 ]] && ! grep -q 'systempaths=unconfined' "$DOCKER_COMMAND_LOG"; then exit 1; fi
   if [[ "${3:-}" == '{{.Config.Image}}' ]]; then
@@ -62,7 +66,11 @@ exec)
 pull)
   ;;
 build)
-  cat >"$DOCKER_BUILD_LOG"
+  if [[ " $* " == *" -f- "* ]]; then
+    cat >"$DOCKER_BUILD_LOG"
+  else
+    exit "${DOCKER_BASE_BUILD_EXIT:-0}"
+  fi
   ;;
 create)
   echo "stub-container-id"
@@ -86,6 +94,8 @@ network)
   ;;
 run)
   printf '%s\n' "$@" >"$DOCKER_RUN_LOG"
+  printf '%s\n' "${BKT_USERNAME:-}" "${BKT_TOKEN:-}" "${BKT_HOST:-}" "${BKT_AUTH_METHOD:-}" "${BB_MCP_TOKEN:-}" >"$DOCKER_CREDENTIAL_LOG"
+  printf 'GH_TOKEN=%s\nGITHUB_TOKEN=%s\nGH_MCP_TOKEN=%s\n' "${GH_TOKEN:-}" "${GITHUB_TOKEN:-}" "${GH_MCP_TOKEN:-}" >"$DOCKER_GITHUB_CREDENTIAL_LOG"
   if [[ "$*" == *"--name pi-buildkit-"* && "${DOCKER_BUILDKIT_RACE:-0}" == 1 ]]; then
     echo 'Docker: container name is already in use' >&2
     exit 1
@@ -138,7 +148,7 @@ chmod +x "$stub_dir/sleep"
 
 function run_wrapper {
   (
-    cd "$REPO_ROOT"
+    cd "${TEST_WORKING_DIR:-$REPO_ROOT}"
     export HOME="$home"
     export PATH="$stub_dir:/usr/bin:/bin"
     export DOCKER_RUN_LOG="$docker_run_log"
@@ -147,6 +157,14 @@ function run_wrapper {
     export GO_ENV_LOG="$go_env_log"
     export GO_STUB_ROOT="$go_stub_root"
     export NODE_BIN="$node_bin"
+    export DOCKER_CREDENTIAL_LOG="$tmp_dir/docker-credentials.log"
+    export DOCKER_GITHUB_CREDENTIAL_LOG="$tmp_dir/docker-github-credentials.log"
+    unset GH_TOKEN GITHUB_TOKEN GH_MCP_TOKEN
+    if [[ "${TEST_GH_TOKEN+x}" ]]; then export GH_TOKEN="$TEST_GH_TOKEN"; fi
+    if [[ "${TEST_GITHUB_TOKEN+x}" ]]; then export GITHUB_TOKEN="$TEST_GITHUB_TOKEN"; fi
+    if [[ "${TEST_GH_MCP_TOKEN+x}" ]]; then export GH_MCP_TOKEN="$TEST_GH_MCP_TOKEN"; fi
+    unset BB_MCP_TOKEN BKT_USERNAME BKT_TOKEN BKT_HOST BKT_AUTH_METHOD
+    if [[ "${TEST_BB_MCP_TOKEN+x}" ]]; then export BB_MCP_TOKEN="$TEST_BB_MCP_TOKEN"; fi
     export PI_SSH_KEY_PATH="$key"
     unset SUDO_UID SUDO_GID SUDO_USER GOFLAGS GOMODCACHE GOCACHE GOPATH
     unset TMUX DISPLAY WAYLAND_DISPLAY XDG_RUNTIME_DIR HERDR_SOCKET_PATH
@@ -177,6 +195,140 @@ NODE
     test_fail "$description" "workspace mapping payload differs"
   fi
 }
+
+# --- Base image selection and pull suppression tests ---
+run_wrapper
+assert_contains "default base image is pulled" "$(<"$docker_command_log")" $'pull\njulsemaan/code-sandbox-img:latest\n'
+assert_contains "default base image is passed as a build argument" "$(<"$docker_command_log")" 'PI_BASE_IMAGE=julsemaan/code-sandbox-img:latest'
+assert_contains "Dockerfile declares base image argument before FROM" "$(<"$docker_build_log")" $'ARG PI_BASE_IMAGE\nFROM ${PI_BASE_IMAGE}'
+
+rm -f "$docker_command_log"
+run_wrapper
+assert_not_match "fresh cache skips pull and build" '^(pull|build)$' "$(<"$docker_command_log")"
+
+rm -f "$docker_command_log"
+PI_BASE_IMAGE=local/pi-base:test run_wrapper --rebuild
+assert_contains "custom base image is pulled" "$(<"$docker_command_log")" $'pull\nlocal/pi-base:test\n'
+assert_contains "custom base image is passed as a build argument" "$(<"$docker_command_log")" 'PI_BASE_IMAGE=local/pi-base:test'
+
+rm -f "$docker_command_log"
+PI_BASE_IMAGE=local/pi-base:test PI_SKIP_BASE_PULL=1 run_wrapper --rebuild
+commands=$(<"$docker_command_log")
+assert_contains "pull suppression checks the local image" "$commands" $'image\ninspect\nlocal/pi-base:test\n'
+assert_not_match "pull suppression never pulls" '^pull$' "$commands"
+assert_contains "--rebuild still forces an uncached build with a fresh stamp" "$commands" $'build\n--no-cache\n'
+assert_contains "local base image is passed to the build" "$commands" 'PI_BASE_IMAGE=local/pi-base:test'
+
+rm -f "$docker_command_log" "$docker_build_log" "$docker_run_log"
+if PI_BASE_IMAGE=local/missing:test PI_SKIP_BASE_PULL=1 DOCKER_BASE_IMAGE_EXIT=1 run_wrapper --rebuild >"$tmp_dir/missing-base.log" 2>&1; then
+  test_fail "missing local base image fails" "wrapper succeeded"
+else
+  test_pass "missing local base image fails"
+fi
+assert_contains "missing image diagnostic names the selected image" "$(<"$tmp_dir/missing-base.log")" 'local/missing:test'
+assert_not_match "missing local image never pulls, builds, or launches" '^(pull|build|run)$' "$(<"$docker_command_log")"
+
+# --build-base bypasses a fresh stamp and uses the checkout, not the working directory.
+rm -f "$docker_command_log"
+TEST_WORKING_DIR="$tmp_dir" PI_BASE_IMAGE=registry/ignored:test run_wrapper --dev --build-base
+commands=$(<"$docker_command_log")
+assert_contains "--build-base builds the checkout Dockerfile with its repository context" "$commands" \
+  $'build\n-f\n'"$REPO_ROOT/code-sandbox/Dockerfile"$'\n-t\ncode-sandbox-img:pi-local\n'"$REPO_ROOT"$'\n'
+assert_eq "--build-base builds both base and Pi images despite a fresh stamp" "2" "$(grep -c '^build$' "$docker_command_log")"
+assert_contains "--build-base selects its local tag over the environment override" "$commands" 'PI_BASE_IMAGE=code-sandbox-img:pi-local'
+assert_not_match "--build-base never pulls or passes the flag to Pi" '^(pull|--build-base)$' "$commands"
+assert_not_match "base build uses Docker layer caching by default" '^--no-cache$' "$commands"
+
+rm -f "$docker_command_log"
+run_wrapper --build-base --rebuild
+assert_contains "--build-base preserves --rebuild for the derived image" "$(<"$docker_command_log")" $'build\n--no-cache\n'
+
+rm -f "$docker_command_log" "$docker_run_log"
+DOCKER_BASE_BUILD_EXIT=1 assert_fail "base build failure stops the wrapper" run_wrapper --build-base
+assert_eq "failed base build prevents derived build" "1" "$(grep -c '^build$' "$docker_command_log")"
+assert_not_match "failed base build prevents launch" '^run$' "$(<"$docker_command_log")"
+
+mkdir -p "$tmp_dir/installed-wrapper"
+cp "$REPO_ROOT/profile/pi-unleashed-safely.sh" "$tmp_dir/installed-wrapper/pi-unleashed-safely.sh"
+ln -s "$REPO_ROOT/profile/gwt" "$tmp_dir/installed-wrapper/gwt"
+rm -f "$docker_command_log"
+if test_wrapper="$tmp_dir/installed-wrapper/pi-unleashed-safely.sh" run_wrapper --build-base >"$tmp_dir/missing-dockerfile.log" 2>&1; then
+  test_fail "--build-base requires a checkout" "wrapper succeeded"
+else
+  test_pass "--build-base requires a checkout"
+fi
+assert_contains "missing checkout diagnostic explains the requirement" "$(<"$tmp_dir/missing-dockerfile.log")" 'code-sandbox/Dockerfile'
+if [[ ! -e "$docker_command_log" ]]; then
+  test_pass "missing checkout fails before Docker runs"
+else
+  test_fail "missing checkout fails before Docker runs" "Docker was invoked"
+fi
+
+# Restore the default image and generated Dockerfile for subsequent assertions.
+run_wrapper --rebuild
+
+# --- GitHub credential fallback tests ---
+run_wrapper
+assert_eq "unset GitHub credentials do not block Pi" \
+  $'GH_TOKEN=\nGITHUB_TOKEN=\nGH_MCP_TOKEN=' "$(<"$tmp_dir/docker-github-credentials.log")"
+
+TEST_GH_MCP_TOKEN=dummy-mcp run_wrapper
+assert_eq "MCP token supplies GH_TOKEN and remains unchanged" \
+  $'GH_TOKEN=dummy-mcp\nGITHUB_TOKEN=\nGH_MCP_TOKEN=dummy-mcp' "$(<"$tmp_dir/docker-github-credentials.log")"
+run_args=$(<"$docker_run_log")
+for token_name in GH_TOKEN GITHUB_TOKEN GH_MCP_TOKEN; do
+  assert_contains "$token_name is forwarded by name" "$run_args" $'-e\n'"$token_name"$'\n'
+done
+
+TEST_GH_TOKEN=dummy-gh TEST_GITHUB_TOKEN=dummy-github TEST_GH_MCP_TOKEN=dummy-mcp run_wrapper
+assert_eq "explicit GH_TOKEN wins and original tokens remain unchanged" \
+  $'GH_TOKEN=dummy-gh\nGITHUB_TOKEN=dummy-github\nGH_MCP_TOKEN=dummy-mcp' "$(<"$tmp_dir/docker-github-credentials.log")"
+assert_not_match "GitHub credentials are absent from Docker arguments" 'dummy-(gh|github|mcp)' "$(<"$docker_run_log")"
+
+TEST_GITHUB_TOKEN=dummy-github TEST_GH_MCP_TOKEN=dummy-mcp run_wrapper
+assert_eq "GITHUB_TOKEN wins over MCP when GH_TOKEN is unset" \
+  $'GH_TOKEN=dummy-github\nGITHUB_TOKEN=dummy-github\nGH_MCP_TOKEN=dummy-mcp' "$(<"$tmp_dir/docker-github-credentials.log")"
+TEST_GH_TOKEN='' TEST_GITHUB_TOKEN=dummy-github TEST_GH_MCP_TOKEN=dummy-mcp run_wrapper
+assert_eq "empty GH_TOKEN falls back to GITHUB_TOKEN" \
+  $'GH_TOKEN=dummy-github\nGITHUB_TOKEN=dummy-github\nGH_MCP_TOKEN=dummy-mcp' "$(<"$tmp_dir/docker-github-credentials.log")"
+TEST_GH_TOKEN='' TEST_GITHUB_TOKEN='' TEST_GH_MCP_TOKEN=dummy-mcp run_wrapper
+assert_eq "empty supported tokens fall back to MCP" \
+  $'GH_TOKEN=dummy-mcp\nGITHUB_TOKEN=\nGH_MCP_TOKEN=dummy-mcp' "$(<"$tmp_dir/docker-github-credentials.log")"
+TEST_GH_TOKEN='' TEST_GITHUB_TOKEN='' TEST_GH_MCP_TOKEN='' run_wrapper
+assert_eq "empty GitHub credentials do not block Pi" \
+  $'GH_TOKEN=\nGITHUB_TOKEN=\nGH_MCP_TOKEN=' "$(<"$tmp_dir/docker-github-credentials.log")"
+
+# --- Bitbucket credential derivation tests ---
+run_wrapper
+assert_eq "unset Bitbucket credentials do not block Pi" "" "$(<"$tmp_dir/docker-credentials.log")"
+encoded_credentials="$(printf '%s' 'example-user:p@ss:with:colons' | base64 -w0)"
+TEST_BB_MCP_TOKEN="$encoded_credentials" run_wrapper
+assert_eq "Bitbucket credentials split at the first colon and retain the original" \
+  $'example-user\np@ss:with:colons\nhttps://bitbucket.org\nbasic\n'"$encoded_credentials" "$(<"$tmp_dir/docker-credentials.log")"
+run_args=$(<"$docker_run_log")
+for variable in BKT_USERNAME BKT_TOKEN BKT_HOST BKT_AUTH_METHOD BB_MCP_TOKEN; do
+  assert_contains "$variable is forwarded by name" "$run_args" $'-e\n'"$variable"$'\n'
+done
+assert_not_match "Bitbucket credentials are absent from Docker arguments" "example-user|p@ss|$encoded_credentials" "$run_args"
+for invalid in '' 'not-base64-secret!' "$encoded_credentials!" "$(printf '%s' 'missing-separator-secret' | base64 -w0)" \
+  "$(printf '%s' ':password-secret' | base64 -w0)" "$(printf '%s' 'username-secret:' | base64 -w0)" \
+  "$(printf 'user:password-secret\000suffix' | base64 -w0)" \
+  "$(printf 'user:password-secret\n' | base64 -w0)" \
+  "$(printf 'user:password-secret\r\t\177' | base64 -w0)"; do
+  rm -f "$docker_command_log"
+  if TEST_BB_MCP_TOKEN="$invalid" run_wrapper >"$tmp_dir/invalid-bb.log" 2>&1; then
+    test_fail "malformed Bitbucket credential is rejected" "wrapper succeeded"
+  else
+    test_pass "malformed Bitbucket credential is rejected"
+  fi
+  assert_contains "credential diagnostic explains expected format" "$(<"$tmp_dir/invalid-bb.log")" "BB_MCP_TOKEN"
+  assert_not_match "credential diagnostic never leaks contents" 'secret|suffix|password|username' "$(<"$tmp_dir/invalid-bb.log")"
+  if [[ ! -e "$docker_command_log" ]]; then
+    test_pass "invalid credentials fail before Docker runs"
+  else
+    test_fail "invalid credentials fail before Docker runs" "Docker was invoked"
+  fi
+done
 
 # --- Workspace file-link mapping tests ---
 PI_FILE_LINK_MOUNTS=stale run_wrapper
@@ -407,7 +559,12 @@ assert_contains "base client pin matches the companion pin" "$base_dockerfile" "
 assert_contains "base image copies the static buildctl client" "$base_dockerfile" 'COPY --from=buildkit /usr/bin/buildctl /usr/local/bin/buildctl'
 assert_contains "base image pins the Docker CLI" "$base_dockerfile" 'DOCKER_VERSION="29.6.2"'
 assert_contains "base image sets the editor" "$base_dockerfile" 'ENV EDITOR=vim'
-assert_contains "Pi image inherits shared tooling" "$(<"$docker_build_log")" 'FROM julsemaan/code-sandbox-img:latest'
+assert_contains "base image pins supported GitHub CLI" "$base_dockerfile" 'GH_VERSION="2.107.0"'
+assert_contains "base image pins avivsinai Bitbucket CLI" "$base_dockerfile" 'BKT_VERSION="0.42.8"'
+assert_contains "base image downloads the intended bkt project" "$base_dockerfile" 'https://github.com/avivsinai/bitbucket-cli/releases/download/'
+assert_contains "forge archives are checked before extraction" "$base_dockerfile" 'sha256sum -c -;'
+assert_contains "Pi rebuild explains missing forge tools" "$(<"$docker_build_log")" 'Error: gh/bkt missing.'
+assert_contains "Pi image inherits selected shared tooling" "$(<"$docker_build_log")" "FROM \${PI_BASE_IMAGE}"
 assert_not_match "Pi image does not reinstall shared tooling" 'buildkit|buildctl|DOCKER_VERSION|ENV EDITOR' "$(<"$docker_build_log")"
 run_wrapper
 run_args=$(<"$docker_run_log")

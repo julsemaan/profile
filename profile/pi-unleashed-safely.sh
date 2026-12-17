@@ -12,6 +12,7 @@ WORKDIR="$PWD"
 EXTRA_MOUNT_FLAGS=()
 EXTRA_WORKSPACE_MOUNTS=()
 REBUILD=0
+BUILD_BASE=0
 USE_TTY=1
 HIDE_HOME_PI_EXTENSIONS=0
 MODEL_PROFILE="${PI_DEFAULT_MODEL_PROFILE:-}"
@@ -36,7 +37,7 @@ PI_NPM_INSTALL_PACKAGES=("pi-web-access" "@earendil-works/pi-tui" "pi-mcp-adapte
 
 function usage {
   cat <<'USAGE'
-Usage: pi-unleashed-safely.sh [--mount PATH] [--mount2 HOST_DIR CONTAINER_DIR] [--workdir PATH] [--rebuild] [--no-tty] [--dev] [--buildkit] [--docker-host] [-- <pi args...>]
+Usage: pi-unleashed-safely.sh [--mount PATH] [--mount2 HOST_DIR CONTAINER_DIR] [--workdir PATH] [--rebuild] [--no-tty] [--dev] [--build-base] [--buildkit] [--docker-host] [-- <pi args...>]
 
 Arguments:
   -m, --mount PATH    Host path to bind-mount into the container.
@@ -48,6 +49,10 @@ Arguments:
   -w, --workdir PATH  Working directory inside the container.
                       Defaults to the current working directory.
   -r, --rebuild       Rebuild the Docker image before running.
+  --build-base        Build code-sandbox/Dockerfile from this wrapper's checkout
+                      as code-sandbox-img:pi-local, then rebuild the Pi image.
+                      Uses Docker layer caching and skips the base-image pull.
+                      Overrides PI_BASE_IMAGE; requires running the checkout wrapper.
   --no-tty            Disable TTY allocation (useful to avoid carriage returns).
   --dev               Mask ~/.pi/agent/extensions, prompts, and skills from the host
                       (sessions, settings, auth, packages persist).
@@ -81,6 +86,9 @@ Arguments:
   -h, --help          Show this help text.
 
 Environment:
+  PI_BASE_IMAGE         Base image, defaults to julsemaan/code-sandbox-img:latest.
+                        Use --rebuild when changing images, including back to default.
+  PI_SKIP_BASE_PULL     Set to 1 to skip pulling the base image; it must exist locally.
   PI_NPM_PACKAGE        NPM package name to install for the CLI.
                         Defaults to "@mariozechner/pi-coding-agent".
   PI_FAST_MODE          Set to 1 to default Codex fast mode on; other values
@@ -104,6 +112,11 @@ Environment:
                         Only that file is mounted read-only. The agent can read
                         credentials and push without individual approvals.
                         Use revocable, repository-scoped tokens outside contexts.
+  GH_MCP_TOKEN          Fallback GitHub CLI token. First nonempty value wins:
+                        GH_TOKEN, GITHUB_TOKEN, then GH_MCP_TOKEN.
+  BB_MCP_TOKEN          Optional base64-encoded Basic credential. Supplies bkt
+                        and Atlassian MCP. Invalid supplied values fail without
+                        printing credentials. Bitbucket Cloud scopes are required.
   PI_SSH_KEY_PATH       Opt-in host SSH private key path. When valid, Git
                         explicitly uses mounted key with IdentitiesOnly=yes
                         and mounted host ~/.ssh/known_hosts for strict
@@ -138,6 +151,7 @@ Examples:
   ./pi-unleashed-safely.sh --mount /home/julien/src --workdir /home/julien/src/profile
   ./pi-unleashed-safely.sh --mount2 /run/user/1000/gvfs/sftp:host=ubun22-backup-2/root /backup --workdir /backup
   ./pi-unleashed-safely.sh --mount2 "$HOME" /mnt
+  ./pi-unleashed-safely.sh --dev --build-base --rebuild
   ./pi-unleashed-safely.sh --model-profile deep
   ./pi-unleashed-safely.sh -- --help
 USAGE
@@ -212,6 +226,10 @@ while [[ $# -gt 0 ]]; do
     REBUILD=1
     shift
     ;;
+  --build-base)
+    BUILD_BASE=1
+    shift
+    ;;
   --no-tty)
     USE_TTY=0
     shift
@@ -262,6 +280,35 @@ fi
 if [[ ! -d "$MNT_HOST" ]]; then
   echo "Error: host mount path does not exist: $MNT_HOST" >&2
   exit 1
+fi
+
+if [[ $BUILD_BASE -eq 1 ]]; then
+  BASE_BUILD_CONTEXT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+  if [[ ! -f "$BASE_BUILD_CONTEXT/code-sandbox/Dockerfile" ]]; then
+    echo "Error: --build-base requires the checkout wrapper beside ../code-sandbox/Dockerfile. Run ./profile/pi-unleashed-safely.sh from the profile checkout." >&2
+    exit 1
+  fi
+  PI_BASE_IMAGE=code-sandbox-img:pi-local
+  PI_SKIP_BASE_PULL=1
+fi
+
+export GH_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-${GH_MCP_TOKEN:-}}}"
+
+# BB_MCP_TOKEN is the shared Basic credential for bkt and Atlassian MCP.
+# Map controls before command substitution, which would otherwise drop NULs
+# and trailing newlines. Decode only once and never put credentials in argv.
+BKT_DOCKER_FLAGS=()
+if [[ "${BB_MCP_TOKEN+x}" ]]; then
+  if ! BB_CREDENTIAL="$(printf '%s' "$BB_MCP_TOKEN" | base64 --decode 2>/dev/null | LC_ALL=C tr '\000-\037\177' '\001')" ||
+    [[ "$BB_CREDENTIAL" == *$'\001'* || "$BB_CREDENTIAL" != *:* ||
+      -z "${BB_CREDENTIAL%%:*}" || -z "${BB_CREDENTIAL#*:}" ]]; then
+    echo "Error: BB_MCP_TOKEN must be valid base64 containing two nonempty colon-separated credential components, without control bytes." >&2
+    exit 1
+  fi
+  export BKT_USERNAME="${BB_CREDENTIAL%%:*}" BKT_TOKEN="${BB_CREDENTIAL#*:}"
+  export BKT_HOST=https://bitbucket.org BKT_AUTH_METHOD=basic
+  unset BB_CREDENTIAL
+  BKT_DOCKER_FLAGS=(-e BKT_USERNAME -e BKT_TOKEN -e BKT_HOST -e BKT_AUTH_METHOD)
 fi
 
 # --- Host identity resolution (sudo-safe) ---
@@ -331,6 +378,7 @@ HOST_CACHE_HOME="$RESOLVED_HOME/.cache"
 HOST_CLAUDE_HOME="$RESOLVED_HOME/.claude"
 ensure_host_dir "$HOST_CACHE_HOME"
 CACHE_DOCKER_FLAGS=(-v "$HOST_CACHE_HOME:$RESOLVED_HOME/.cache")
+PI_BASE_IMAGE="${PI_BASE_IMAGE:-julsemaan/code-sandbox-img:latest}"
 PI_NPM_PACKAGE="${PI_NPM_PACKAGE:-@earendil-works/pi-coding-agent}"
 PI_UNLEASHED_NPM_INSTALL_PACKAGES_JSON="[]"
 if [[ ${#PI_NPM_INSTALL_PACKAGES[@]} -gt 0 ]]; then
@@ -458,10 +506,11 @@ fi
 
 # --- Image freshness gate ---
 # Warm path (FRESH=1) skips pull, build, and identity regeneration for 24h.
-# Cold/expired paths pull + build; --rebuild forces pull + --no-cache build.
+# Cold/expired paths pull + build unless PI_SKIP_BASE_PULL=1.
+# --rebuild forces --no-cache build, still respecting pull suppression.
 # Env/package changes take effect on next refresh (or --rebuild).
 FRESH=0
-if [[ $REBUILD -eq 0 && -f "$STAMP" && -f "$CACHE_DIR/passwd" && -f "$CACHE_DIR/group" ]] &&
+if [[ $REBUILD -eq 0 && $BUILD_BASE -eq 0 && -f "$STAMP" && -f "$CACHE_DIR/passwd" && -f "$CACHE_DIR/group" ]] &&
   [[ -z "$(find "$STAMP" -mmin +1440 -print -quit)" ]]; then
   FRESH=1
 fi
@@ -471,16 +520,32 @@ WORK_TMPDIR="$(mktemp -d)"
 IDENTITY_CONTAINER=""
 trap 'rm -rf "$WORK_TMPDIR"; if [[ -n "$IDENTITY_CONTAINER" ]]; then docker rm -f "$IDENTITY_CONTAINER" >/dev/null 2>&1 || true; fi' EXIT
 
+if [[ $BUILD_BASE -eq 1 ]]; then
+  docker build -f "$BASE_BUILD_CONTEXT/code-sandbox/Dockerfile" -t "$PI_BASE_IMAGE" "$BASE_BUILD_CONTEXT"
+fi
+
+if [[ ${PI_SKIP_BASE_PULL:-0} == 1 ]]; then
+  if ! docker image inspect "$PI_BASE_IMAGE" >/dev/null 2>&1; then
+    echo "Error: PI_SKIP_BASE_PULL=1 requires base image '$PI_BASE_IMAGE' to exist locally. Build or load it into this Docker daemon first." >&2
+    exit 1
+  fi
+fi
+
 if [[ $FRESH -eq 0 ]]; then
-  docker pull julsemaan/code-sandbox-img:latest
+  if [[ ${PI_SKIP_BASE_PULL:-0} != 1 ]]; then
+    docker pull "$PI_BASE_IMAGE"
+  fi
   cat <<'EOF' | docker build $REBUILD_DOCKER_ARG -t "$IMAGE" \
+    --build-arg PI_BASE_IMAGE="$PI_BASE_IMAGE" \
     --build-arg PI_NPM_PACKAGE="$PI_NPM_PACKAGE" \
     --build-arg PI_NPM_INSTALL_PACKAGES_JSON="$PI_UNLEASHED_NPM_INSTALL_PACKAGES_JSON" \
     -f- "$WORK_TMPDIR"
-FROM julsemaan/code-sandbox-img:latest
+ARG PI_BASE_IMAGE
+FROM ${PI_BASE_IMAGE}
 
 ARG PI_NPM_PACKAGE
 ARG PI_NPM_INSTALL_PACKAGES_JSON
+RUN command -v gh >/dev/null && command -v bkt >/dev/null || { echo "Error: gh/bkt missing. Wait for the updated code-sandbox-img to publish, then run pi-unleashed-safely --rebuild." >&2; exit 1; }
 RUN npm i -g "$PI_NPM_PACKAGE"
 
 RUN node -e 'const pkgs = JSON.parse(process.env.PI_NPM_INSTALL_PACKAGES_JSON || "[]"); if (pkgs.length) require("child_process").execFileSync("npm", ["i", "-g", ...pkgs], { stdio: "inherit" });'
@@ -854,6 +919,7 @@ docker run --rm $DOCKER_TTY_FLAGS \
   -e GH_MCP_TOKEN \
   -e MCP_UI_VIEWER=none \
   -e BB_MCP_TOKEN \
+  "${BKT_DOCKER_FLAGS[@]}" \
   "${GIT_CONFIG_DOCKER_FLAGS[@]}" \
   "${GITIGNORE_DOCKER_FLAGS[@]}" \
   -e CONTEXT7_API_KEY \
