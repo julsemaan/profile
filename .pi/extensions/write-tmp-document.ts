@@ -5,6 +5,7 @@ import { Type } from "typebox";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
+const TMP_DIR = "julsemaan-tmp";
 const ALLOWED_EXTENSIONS = new Set([".md", ".html"]);
 
 const WriteTmpParams = Type.Object({
@@ -29,41 +30,35 @@ interface WriteTmpDetails {
 	extension: string;
 }
 
-interface TmpTarget {
-	normalized: string;
-	resolved: string;
-	ext: string;
-}
-
-function normalizeInputPath(raw: string): string {
-	let p = raw.replace(/^@/, "");
-	// Strip optional leading julsemaan-tmp/
-	if (p.startsWith("julsemaan-tmp/")) {
-		p = p.slice("julsemaan-tmp/".length);
-	}
-	return p;
-}
-
-function resolveTmpTarget(rawPath: string, cwd: string): TmpTarget {
-	const normalized = normalizeInputPath(rawPath);
-	if (!normalized) {
+function resolveTmpTarget(rawPath: string, cwd: string) {
+	const input = rawPath.replace(/^@/, "").replace(/^(?:\.\/+)+/, "");
+	if (!input) {
 		throw new Error("Error: empty path");
 	}
 
-	const ext = path.extname(normalized).toLowerCase();
+	const baseDir = path.resolve(cwd, TMP_DIR);
+	const resolved = path.resolve(input.startsWith(`${TMP_DIR}/`) ? cwd : baseDir, input);
+	if (!resolved.startsWith(baseDir + path.sep)) {
+		throw new Error("Error: path resolves outside julsemaan-tmp/");
+	}
+
+	const ext = path.extname(resolved).toLowerCase();
 	if (!ALLOWED_EXTENSIONS.has(ext)) {
 		throw new Error(`Error: extension "${ext}" not allowed. Use .md or .html.`);
 	}
 
-	const baseDir = path.resolve(cwd, "julsemaan-tmp");
-	const resolved = path.resolve(baseDir, normalized);
+	const displayPath = path.relative(cwd, resolved).split(path.sep).join("/");
+	return { displayPath, resolved, ext };
+}
 
-	// Security: resolved path must be under base dir
-	if (!resolved.startsWith(baseDir + path.sep) && resolved !== baseDir) {
-		throw new Error("Error: path resolves outside julsemaan-tmp/");
+function renderTmpPath(rawPath: unknown, cwd: string): string {
+	if (typeof rawPath !== "string" || !rawPath) return "?";
+	try {
+		return resolveTmpTarget(rawPath, cwd).displayPath;
+	} catch {
+		// Keep incomplete or invalid arguments visible without breaking the row.
+		return rawPath;
 	}
-
-	return { normalized, resolved, ext };
 }
 
 export default function writeTmpDocument(pi: ExtensionAPI) {
@@ -80,7 +75,7 @@ export default function writeTmpDocument(pi: ExtensionAPI) {
 		parameters: WriteTmpParams,
 
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			const { normalized, resolved, ext } = resolveTmpTarget(params.path, ctx.cwd);
+			const { displayPath, resolved, ext } = resolveTmpTarget(params.path, ctx.cwd);
 
 			await fs.mkdir(path.dirname(resolved), { recursive: true });
 
@@ -91,7 +86,6 @@ export default function writeTmpDocument(pi: ExtensionAPI) {
 				await fs.writeFile(resolved, content, { encoding: "utf-8" });
 			});
 
-			const displayPath = `julsemaan-tmp/${normalized}`;
 			const details: WriteTmpDetails = { path: displayPath, bytes, extension: ext };
 
 			return {
@@ -100,10 +94,9 @@ export default function writeTmpDocument(pi: ExtensionAPI) {
 			};
 		},
 
-		renderCall(args, theme) {
-			const p = typeof args.path === "string" ? args.path : "?";
+		renderCall(args, theme, ctx) {
 			let text = theme.fg("toolTitle", theme.bold("write_tmp_document "));
-			text += theme.fg("muted", `julsemaan-tmp/${p}`);
+			text += theme.fg("muted", renderTmpPath(args.path, ctx.cwd));
 			return new Text(text, 0, 0);
 		},
 
@@ -130,17 +123,15 @@ export default function writeTmpDocument(pi: ExtensionAPI) {
 		parameters: EditTmpParams,
 
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
-			const { normalized } = resolveTmpTarget(params.path, ctx.cwd);
-			const baseDir = path.resolve(ctx.cwd, "julsemaan-tmp");
-			const editTool = createEditToolDefinition(baseDir);
-			return editTool.execute(toolCallId, { path: normalized, edits: params.edits }, signal, onUpdate, ctx);
+			const { resolved } = resolveTmpTarget(params.path, ctx.cwd);
+			const editTool = createEditToolDefinition(ctx.cwd);
+			return editTool.execute(toolCallId, { path: resolved, edits: params.edits }, signal, onUpdate, ctx);
 		},
 
-		renderCall(args, theme) {
-			const p = typeof args.path === "string" ? args.path : "?";
+		renderCall(args, theme, ctx) {
 			const count = Array.isArray(args.edits) ? args.edits.length : 0;
 			let text = theme.fg("toolTitle", theme.bold("edit_tmp_document "));
-			text += theme.fg("muted", `julsemaan-tmp/${p}`);
+			text += theme.fg("muted", renderTmpPath(args.path, ctx.cwd));
 			if (count > 0) {
 				text += theme.fg("muted", ` (${count} ${count === 1 ? "edit" : "edits"})`);
 			}

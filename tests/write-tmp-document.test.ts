@@ -117,35 +117,49 @@ describe("write_tmp_document + edit_tmp_document", () => {
 	});
 
 	it("rejects paths that escape julsemaan-tmp", async () => {
-		const { edit } = await loadTools();
-		const cwd = await makeCwd();
-
-		await assert.rejects(
-			() =>
-				edit.execute("e1", { path: "../escape.md", edits: [{ oldText: "a", newText: "b" }] }, undefined, undefined, ctx(cwd)),
-			/outside julsemaan-tmp/,
-		);
-	});
-
-	it("edits HTML documents under julsemaan-tmp", async () => {
 		const { write, edit } = await loadTools();
 		const cwd = await makeCwd();
-		await write.execute(
-			"w1",
-			{ path: "html-plans/plan.html", content: "<main><h1>Old</h1></main>" },
-			undefined,
-			undefined,
-			ctx(cwd),
-		);
 
-		await edit.execute(
-			"e1",
-			{ path: "html-plans/plan.html", edits: [{ oldText: "<h1>Old</h1>", newText: "<h1>New</h1>" }] },
-			undefined,
-			undefined,
-			ctx(cwd),
-		);
+		for (const target of ["../escape.md", "./julsemaan-tmp/../escape.md", path.join(cwd, "julsemaan-tmp-other/escape.md")]) {
+			await assert.rejects(
+				() => write.execute("w1", { path: target, content: "a" }, undefined, undefined, ctx(cwd)),
+				/outside julsemaan-tmp/,
+			);
+			await assert.rejects(
+				() => edit.execute("e1", { path: target, edits: [{ oldText: "a", newText: "b" }] }, undefined, undefined, ctx(cwd)),
+				/outside julsemaan-tmp/,
+			);
+		}
+	});
 
-		assert.equal(await readDoc(cwd, "html-plans/plan.html"), "<main><h1>New</h1></main>");
+	it("writes, edits, and displays the same nested document for each path form", async (t) => {
+		const { write, edit } = await loadTools();
+		const relative = "html-plans/plan.html";
+		const display = `julsemaan-tmp/${relative}`;
+		const original = "<main><h1>Old</h1></main>";
+		const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as any;
+
+		for (const form of [relative, display, `./${display}`, "absolute path", `@${relative}`]) {
+			await t.test(form, async () => {
+				const cwd = await makeCwd();
+				const target = form === "absolute path" ? path.join(cwd, display) : form;
+				const sameNamed = path.join(cwd, relative);
+				await fs.mkdir(path.dirname(sameNamed), { recursive: true });
+				await fs.writeFile(sameNamed, original);
+
+				const writeArgs = { path: target, content: original };
+				const result = await write.execute("w1", writeArgs, undefined, undefined, ctx(cwd));
+				assert.equal(result.details.path, display);
+				const editArgs = {
+					path: target === display ? result.details.path : target,
+					edits: [{ oldText: "<h1>Old</h1>", newText: "<h1>New</h1>" }],
+				};
+				await edit.execute("e1", editArgs, undefined, undefined, ctx(cwd));
+				assert.equal(await readDoc(cwd, relative), "<main><h1>New</h1></main>");
+				assert.equal(await fs.readFile(sameNamed, "utf-8"), original);
+				assert.equal(write.renderCall!(writeArgs, theme, ctx(cwd)).render(120)[0]?.trimEnd(), `write_tmp_document ${display}`);
+				assert.equal(edit.renderCall!(editArgs, theme, ctx(cwd)).render(120)[0]?.trimEnd(), `edit_tmp_document ${display} (1 edit)`);
+			});
+		}
 	});
 });
