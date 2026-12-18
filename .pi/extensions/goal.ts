@@ -218,6 +218,7 @@ export default function goalExtension(pi: ExtensionAPI) {
 	const persistState = (ctx: ExtensionContext) => {
 		lastCtx = ctx;
 		pi.appendEntry(STATE_TYPE, state);
+		pi.events.emit("goal:changed", undefined);
 		ctx.ui.setStatus(STATUS_KEY, buildStatusText(ctx, state));
 	};
 

@@ -147,6 +147,10 @@ export default function agentStatusBridge(pi: ExtensionAPI) {
 		}
 	});
 
+	pi.events.on("goal:changed", () => {
+		if (lastCtx) emit(lastCtx);
+	});
+
 	// Native lifecycle events cover foreground, background, nested and workflow agents.
 	for (const name of ["subagents:created", "subagents:started"]) {
 		pi.events.on(name, (data: any) => {
@@ -172,8 +176,8 @@ export default function agentStatusBridge(pi: ExtensionAPI) {
 		emit(ctx);
 	});
 
-	// Sync on session events
-	pi.on("session_start", async (_event: any, ctx: ExtensionContext) => {
+	// The writer starts in session_start and ignores bridge events until then.
+	pi.on("resources_discover", async (_event: any, ctx: ExtensionContext) => {
 		emit(ctx);
 	});
 
