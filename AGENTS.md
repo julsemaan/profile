@@ -4,6 +4,12 @@ This repository (`julsemaan/profile`) is a **personal developer environment prof
 and manages shell, editor, tmux, and AI coding-agent tooling across machines. It is designed to be
 installed on fresh systems (servers, workstations, containers) via a one-liner curl bootstrap.
 
+## Development Workflow
+
+Working in the profile should be done on the `master` branch unless you are already working in a different branch.
+
+**You will always be running in a sandboxed environment, do not assume that the filesystem is the same as the local machine.**
+
 ## High-Level Architecture
 
 The profile consists of several layers:
@@ -38,56 +44,10 @@ curl -L -s https://semaan.ca/jsemaan-profile | bash
 
 This downloads the latest `install` script from the repository's master branch and runs it.
 
-### Install script (`install`)
-
-The `install` script:
-
-1. **Clones or uses the local copy** of the repository.
-2. **Copies config files** to `/usr/local/etc/` (system-wide):
-   - `.bashrc_append` → `/usr/local/etc/.bashrc_append`
-   - `.inputrc` → `/usr/local/etc/.inputrc`
-   - `.tmux.conf` → `/usr/local/etc/.tmux.conf`
-   - `.vimrc` → `/usr/local/etc/.vimrc`
-   - `.gitignore` → `/usr/local/etc/.gitignore`
-   - `.blerc` → `/usr/local/etc/.blerc`
-3. **Installs sandbox wrappers** to `/usr/local/bin/`:
-   - `codex-unleashed-safely`
-   - `opencode-unleashed-safely`
-   - `pi-unleashed-safely`
-4. **Installs opencode system config** from `.opencode/` to `/usr/local/etc/opencode/`.
-5. **Installs tmuxifier layouts** from `tmuxifiers/` to `/usr/local/etc/tmuxifiers/`.
-6. **Installs Neovim** from upstream tarball to `/opt/nvim-linux64`.
-7. **Configures Vim** by sourcing `/usr/local/etc/.vimrc` from the system vimrc and installing
-   Vundle plugins.
-8. **Sets up git** with a system-level core.excludesfile pointing at the installed `.gitignore`.
-9. **Iterates over all user home directories** and:
-   - Symlinks/copies config files (`.tmux.conf`, `.inputrc`, `.blerc`)
-   - Creates config dirs for Ghostty, kinto, direnv
-   - Sources `.bashrc_append` into each user's `~/.bashrc`
-   - Installs TPM (Tmux Plugin Manager)
-   - Clones/updates the Neovim profile
-   - Installs the pi agent configuration (`install_pi_global_config`): copies `.pi/.*` files
-     into `~/.pi/agent/`
-10. **Installs supporting tools**:
-    - Tmuxifier (session/window manager for tmux)
-    - ble.sh (bash-line-editor, syntax highlighting and completion)
-    - fzf (fuzzy finder)
-    - complete_alias (bash completion for aliases)
-11. **Installs cron jobs**:
-    - `/etc/cron.d/jprofile` — hourly cleanup of ble.sh cache
-    - `/etc/cron.daily/jprofile` — daily re-install of the profile
-
 ## The Sandbox Pattern: "unleashed-safely"
 
 All three AI coding agents (pi, opencode, codex) are wrapped in a **Docker-based sandbox** pattern:
 
-- Each wrapper script builds (or reuses) a Docker image on top of `julsemaan/code-sandbox-img:latest`.
-- The container runs the AI agent with **read/write access only to the mounted working directory**.
-- The container has **no access to the host system** beyond the mounted paths — no ability to modify
-  system config or install packages globally. Sensitive host-file access is blocked apart from two
-  exceptions: the opt-in read-only SSH key mount, the read-write `~/.claude` mount used by
-  `pi-claude-bridge`, and the read-only registry config mount when BuildKit is enabled.
-- The agent's home directory is a **tmpfs** (ephemeral), so no state persists on the host.
 - Selected host paths are explicitly bind-mounted for persistence (e.g., pi's `~/.pi`, opencode's
   config/cache/data). `pi-unleashed-safely` can opt into read-only SSH file mounts only when
   `PI_SSH_KEY_PATH` is set to a host private-key file. In that case it also mounts `~/.ssh/known_hosts`
@@ -96,84 +56,7 @@ All three AI coding agents (pi, opencode, codex) are wrapped in a **Docker-based
   resolve inside the sandbox.
 - **Clipboard integration** is achieved by forwarding terminal environment variables and mounting
   tmux/X11/Wayland sockets when available.
-- **Go module cache** is mounted from the host (read-only by default) to reuse downloaded modules.
 - API keys for AI providers are forwarded from the host environment.
-- `pi-unleashed-safely.sh --docker-host` starts a companion Docker-in-Docker
-  container (`pi-dind`) on a private network. Pi container gets `DOCKER_HOST` pointing
-  at it. This companion is privileged, not rootless. No host socket is mounted.
-- `pi-unleashed-safely.sh --buildkit` enables a reusable rootless BuildKit companion per
-  resolved host UID. It uses dedicated state and Unix-socket volumes, no TCP endpoint,
-  and no host Docker socket. First use requires `--rebuild` for matching `buildctl`.
-  Enabling BuildKit also mounts the resolved host user's `~/.docker/config.json` read-only
-  when present. `PI_DOCKER_CONFIG_DIR` overrides that directory. Only standalone `auths`
-  are supported, not credential helpers. The agent can read credentials and push for the session.
-  Rootless BuildKit requires relaxed container security settings and shares the host kernel,
-  builder state, and cache across enabled sessions for the same user. No privileged fallback
-  or host sysctl changes are applied. See `profile/pi-buildkit.md` for usage and cleanup.
-  On enabled AppArmor 4 hosts, `install` deploys and loads `/etc/apparmor.d/pi-buildkit`;
-  the wrapper selects it automatically to allow user namespaces without changing global
-  restrictions. Old companions must be recreated to pick up the policy, retaining cache.
-  Real build, cache, archive, and authenticated-push checks passed on an AppArmor-enabled host.
-
-### Shared Base Image: `julsemaan/code-sandbox-img`
-
-From `code-sandbox/Dockerfile`:
-- Based on `node:25-bookworm`
-- Includes: Go, kubectl, Helm, ripgrep, Python 3 (with `python` alias via `python-is-python3`),
-  `shellcheck`, `shfmt` (pinned), vim, tmux, clipboard utilities (xclip, xsel, wl-clipboard),
-  headless Chromium with Playwright MCP (browsers in `/opt/ms-playwright`, outside the ephemeral home)
-- Published via GitHub Actions on push (see `.github/workflows/docker.yml`)
-
-### Wrapper Scripts
-
-| Script | Agent | Image | Entrypoint |
-|---|---|---|---|
-| `pi-unleashed-safely.sh` | `@earendil-works/pi-coding-agent` | `pi-unleashed-safely:latest` | `pi` |
-| `opencode-unleashed-safely.sh` | `opencode-ai` | `opencode-unleashed-safely:latest` | `opencode` |
-| `codex-unleashed-safely.sh` | `@openai/codex` | `codex-unleashed-safely:latest` | `codex --dangerously-bypass-approvals-and-sandbox` |
-
-Each script accepts `--mount`, `--mount2`, `--workdir`, `--rebuild`, `--no-tty` flags and passes remaining
-arguments through to the agent. `--mount2 HOST CONTAINER` uses Docker `--mount` (bind) instead
-of `-v`, so host paths containing `:` (e.g. gvfs sftp mounts) work correctly.
-
-## Pi Coding Agent Configuration (`.pi/`)
-
-Located at the repository root, the `.pi/` directory configures the pi coding agent:
-
-- **`settings.json`** — Default provider/model (`openai-codex/gpt-6-luna`), enabled models, compaction, and `packages` array for managed pi packages. `install` deploys this file to `~/.pi/agent/settings.json`.
-- **`models.json`** — Provider overrides; keep the file shaped as `{"providers": {}}` because pi rejects an empty object. The context window cap lives in the extension below.
-- **`mcp.json`** — MCP server definitions (Context7 docs, Playwright, GitHub MCP, Bitbucket MCP).
-- **`extensions/`** — Custom pi extensions (todo tracking,
-  build-plan mode, question asking, model-profile integration, modes switcher,
-  context window cap). The cap clamps every model's context window to 272K so
-  requests stay in the standard-context pricing tier; that is why a 1M model
-  reports 272K in the footer and `/model`.
-- **`agents/`** — Custom agent definitions (`code-reviewer`, `security-auditor`,
-  `test-engineer`, `web-performance-auditor`, `worker`, `pr-feedback-analyzer`,
-  `pr-feedback-reviewer`, `pr-feedback-worker`, `model-test-orchestrator`,
-  `model-test-worker`).
-- **`prompts/`** — Prompt templates (`pr-feedback`, `fix-lint`, `model-test`).
-- **Subagents** use `@tintinweb/pi-subagents@0.26.3` and its native `Agent` tool.
-  Call with `subagent_type`, `prompt`, `description`, and `run_in_background: false`
-  for dependent workflows. Wait for each full result before the next step. If handed
-  to the background, retrieve the completed result with `get_subagent_result` first.
-  Agent definitions use `profile_model` for `custom/large` or `custom/medium`
-  aliases instead of upstream `model` pins, `prompt_mode: append` for inherited
-  context, and `exclude_extensions: build-plan-mode` to avoid child UI enforcement.
-  Explicit `ext:` selectors restrict extension tools. Keep the MCP adapter selectors
-  alongside native `mcp__<server>__*` selectors for each server an agent needs.
-  Adapter calls also pass through native tool scope checks. Native selectors admit
-  `codemode` and `tool_search` automatically; other tool restrictions stay unchanged.
-  Only `model-test-orchestrator` sets `allowed_subagents`, to `model-test-worker`.
-- **`modes/`** — Custom modes (brainstorm).
-- **`AGENTS.md`** — Global agent context, synced to `~/.pi/agent/AGENTS.md`.
-
-The PR feedback automation surface is now one command and three agents:
-- `/pr-feedback [<PR-URL>]` — one-pass orchestration
-- `pr-feedback-analyzer` — fetches PR state, CI, reviewer summary, and actionable items
-- `pr-feedback-reviewer` — skeptical per-item triage
-- `pr-feedback-worker` — executes only the decision produced by pr-feedback-reviewer, mandatory in-thread reply, optional commit
-- **`TODO.md`** — Known issues (e.g., multiline copy/paste in pi).
 
 ### Important
 
@@ -221,40 +104,4 @@ Since the AI coding agents run inside Docker containers:
 | `install` | Main provisioning script |
 | `setup` | One-liner bootstrap that curls and runs install |
 
-## Development Workflow
 
-To extend the profile:
-1. Edit files in this repository.
-2. Commit and push (the daily cron will pick up changes on target systems).
-3. For immediate testing, run `sudo ./install` locally.
-4. For pi agent changes, edit `.pi/` files (never modify `~/.pi/` on a live system directly).
-5. For sandbox changes, modify the relevant `*-unleashed-safely.sh` wrapper or `code-sandbox/Dockerfile`.
-6. For bashrc changes, edit fragments in `profile/bashrc.d/` (never edit `~/.bashrc` or `~/.bashrc_append` on a live system directly).
-
-## Bashrc Modular Architecture
-
-`.bashrc_append` is a thin loader that sources fragments from `bashrc.d/` via `BASH_SOURCE[0]`.
-Fragments are deployed to `/usr/local/etc/bashrc.d/` by `install`.
-
-| Fragment | Scope |
-|----------|-------|
-| `00-core.bash` | Prompt, completions, ble.sh, fzf, base aliases, PATH, bashrc reload |
-| `10-tmux.bash` | `joined-tmux`, `jointmuxifier`, `tmux-new-coding`, `fix-tmux-ssh` |
-| `20-git.bash` | Git aliases, `gch`, `gchjira`, `gtagpush`, `gom`, `gacp` |
-| `30-ai.bash` | `genCommitMsg`, `gcoto`, agent sandbox aliases |
-| `40-kube-and-ux.bash` | kubectl completion, `k`, `klogs_deploy` |
-
-**Constraints**: Never edit fragments on a live system — edit `profile/bashrc.d/`, let install deploy.
-PROMPT_COMMAND must stay idempotent. Guard optional tools with `command -v`/file checks.
-Run `bash tests/bashrc-smoke.sh` to validate.
-
-**CI checks** (`.github/workflows/scripts.yml`): `bash -n` → function-syntax → smoke → shellcheck → shfmt.
-Run `bash tests/run-ci-checks.sh` before pushing bash changes.
-When adding a new function, register it in Scenario 2 of `tests/bashrc-smoke.sh`.
-Guard optional tools with `command -v`/file checks — smoke test must pass with no tools on PATH.
-
-**Function syntax**: All bash functions must use the `function name {` keyword form, never the `name() {` POSIX form. Example: `function my_func { ... }` not `my_func() { ... }`.
-
----
-
-**You will always be running in a sandboxed environment, do not assume that the filesystem is the same as the local machine.**
