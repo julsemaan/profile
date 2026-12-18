@@ -4,17 +4,20 @@ import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const TMP_DIR = "julsemaan-tmp";
 const ALLOWED_EXTENSIONS = new Set([".md", ".html"]);
+const PATH_DESCRIPTION =
+	"Path inside julsemaan-tmp/. Use nested/report.html, julsemaan-tmp/nested/report.html, ./julsemaan-tmp/nested/report.html, or an absolute path inside that directory. A leading @ is optional.";
 
 const WriteTmpParams = Type.Object({
-	path: Type.String({ description: "Relative target path under julsemaan-tmp/ (e.g. plan.md, nested/report.html)" }),
+	path: Type.String({ description: PATH_DESCRIPTION }),
 	content: Type.String({ description: "Full file contents to write" }),
 });
 
 const EditTmpParams = Type.Object({
-	path: Type.String({ description: "Relative target path under julsemaan-tmp/ (e.g. plan.md, nested/report.html)" }),
+	path: Type.String({ description: PATH_DESCRIPTION }),
 	edits: Type.Array(
 		Type.Object({
 			oldText: Type.String({ description: "Exact text for one targeted replacement. Must be unique in the file." }),
@@ -125,7 +128,9 @@ export default function writeTmpDocument(pi: ExtensionAPI) {
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
 			const { resolved } = resolveTmpTarget(params.path, ctx.cwd);
 			const editTool = createEditToolDefinition(ctx.cwd);
-			return editTool.execute(toolCallId, { path: resolved, edits: params.edits }, signal, onUpdate, ctx);
+			// Pi normalizes Unicode spaces before decoding file URLs. Encode them to preserve the validated target.
+			const editPath = /[^\S ]/u.test(resolved) ? pathToFileURL(resolved).href : resolved;
+			return editTool.execute(toolCallId, { path: editPath, edits: params.edits }, signal, onUpdate, ctx);
 		},
 
 		renderCall(args, theme, ctx) {

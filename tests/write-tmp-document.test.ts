@@ -132,6 +132,28 @@ describe("write_tmp_document + edit_tmp_document", () => {
 		}
 	});
 
+	it("preserves nonbreaking spaces in the workspace and document names", async () => {
+		const { write, edit } = await loadTools();
+		const root = await makeCwd();
+		const cwd = path.join(root, "my\u00a0workspace");
+		const relative = "notes/my\u00a0plan.md";
+		const original = "Old text";
+		const result = await write.execute("w1", { path: relative, content: original }, undefined, undefined, ctx(cwd));
+		const lookalike = path.join(root, "my workspace", "julsemaan-tmp/notes/my plan.md");
+		await fs.mkdir(path.dirname(lookalike), { recursive: true });
+		await fs.writeFile(lookalike, original);
+
+		await edit.execute(
+			"e1",
+			{ path: result.details.path, edits: [{ oldText: original, newText: "New text" }] },
+			undefined,
+			undefined,
+			ctx(cwd),
+		);
+		assert.equal(await readDoc(cwd, relative), "New text");
+		assert.equal(await fs.readFile(lookalike, "utf-8"), original);
+	});
+
 	it("writes, edits, and displays the same nested document for each path form", async (t) => {
 		const { write, edit } = await loadTools();
 		const relative = "html-plans/plan.html";
