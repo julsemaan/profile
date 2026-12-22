@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import goal from "../goal.ts";
 
-function harness(t: any, entries: any[] = [], hasUI = true) {
+function harness(t: any, entries: any[] = [], { hasUI = true, signal }: { hasUI?: boolean; signal?: AbortSignal } = {}) {
 	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-01-01T00:00:00Z") });
 	const hooks = new Map<string, Function>();
 	const messages: any[] = [];
@@ -14,6 +14,7 @@ function harness(t: any, entries: any[] = [], hasUI = true) {
 	let aborts = 0;
 	const ctx = {
 		hasUI,
+		signal,
 		abort() { aborts++; },
 		isIdle: () => idle,
 		sessionManager: { getBranch: () => entries },
@@ -306,16 +307,18 @@ test("duplicate agent_end events do not queue duplicate follow-ups", async (t) =
 	assert.deepEqual(h.followUpAt, [1, 2], "signals once before each immediate follow-up is queued");
 });
 
-for (const { name, text, stopReason, hasUI, queued = 1 } of [
+for (const { name, text, stopReason, hasUI, signal, queued = 1 } of [
 	{ name: "a deferred wait", text: "[WAIT:ci poll=2]\n[GOAL:working]", queued: 2 },
 	{ name: "a done marker", text: "[GOAL:done]" },
 	{ name: "a blocked marker", text: "[GOAL:blocked]" },
 	{ name: "a provider error", stopReason: "error" },
 	{ name: "an aborted response", stopReason: "aborted", queued: 2 },
+	{ name: "a truncated response", stopReason: "length", queued: 2 },
+	{ name: "a cancelled run with a completed response", signal: AbortSignal.abort(), queued: 2 },
 	{ name: "a headless session", hasUI: false, queued: 2 },
 ]) {
 	test(`does not signal an immediate goal bell for ${name}`, async (t) => {
-		const h = harness(t, [], hasUI);
+		const h = harness(t, [], { hasUI, signal });
 		await h.command("--for 1m task");
 		await h.start();
 		await h.end(text, stopReason);

@@ -464,7 +464,7 @@ export default function goalExtension(pi: ExtensionAPI) {
 
 		clearWaitState();
 		persistState(ctx);
-		if (ctx.hasUI && message?.stopReason !== "aborted") {
+		if (ctx.hasUI && message?.stopReason === "stop" && !ctx.signal?.aborted) {
 			pi.events.emit("goal:follow-up", undefined);
 		}
 		pi.sendUserMessage(FOLLOW_UP_PROMPT, { deliverAs: "followUp" });
