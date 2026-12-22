@@ -7,8 +7,7 @@ type GoalState = {
 	active: boolean;
 	goalText: string;
 	status: GoalStatus;
-	autoTurns: number;
-	maxAutoTurns: number;
+	deadline?: string;
 	waitReason?: string;
 	pollSeconds?: number;
 	resumeAt?: string;
@@ -22,7 +21,8 @@ type WaitState = {
 
 const STATE_TYPE = "goal-state";
 const STATUS_KEY = "goal";
-const DEFAULT_MAX_AUTO_TURNS = 6;
+const USAGE = "Usage: /goal --for <duration> <task> | /goal clear | /goal done | /goal blocked. Duration: positive integer s, m, or h, e.g. 30m.";
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 const DEFAULT_WAIT_POLL_SECONDS = 300;
 const BUSY_RETRY_SECONDS = 15;
 const FOLLOW_UP_PROMPT = "Continue working toward current goal. Do next best step. End with goal marker.";
@@ -34,8 +34,6 @@ function createIdleState(): GoalState {
 		active: false,
 		goalText: "",
 		status: "idle",
-		autoTurns: 0,
-		maxAutoTurns: DEFAULT_MAX_AUTO_TURNS,
 	};
 }
 
@@ -50,7 +48,7 @@ function normalizePollSeconds(value: unknown): number | undefined {
 	return Math.floor(value);
 }
 
-function normalizeResumeAt(value: unknown): string | undefined {
+function normalizeTimestamp(value: unknown): string | undefined {
 	if (typeof value !== "string" || !value.trim()) return undefined;
 	const timestamp = Date.parse(value);
 	return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : undefined;
@@ -59,7 +57,7 @@ function normalizeResumeAt(value: unknown): string | undefined {
 function normalizeWaitState(raw: Partial<GoalState>): Pick<GoalState, "waitReason" | "pollSeconds" | "resumeAt"> {
 	const waitReason = typeof raw.waitReason === "string" && raw.waitReason.trim() ? raw.waitReason.trim() : undefined;
 	const pollSeconds = normalizePollSeconds(raw.pollSeconds);
-	const resumeAt = normalizeResumeAt(raw.resumeAt);
+	const resumeAt = normalizeTimestamp(raw.resumeAt);
 	if (!waitReason || !pollSeconds || !resumeAt) {
 		return {};
 	}
@@ -70,23 +68,14 @@ function normalizeState(data: unknown): GoalState {
 	const raw = (typeof data === "object" && data !== null ? data : {}) as Partial<GoalState>;
 	const goalText = typeof raw.goalText === "string" ? raw.goalText : "";
 	const status = normalizeStatus(raw.status);
-	const maxAutoTurns =
-		typeof raw.maxAutoTurns === "number" && Number.isFinite(raw.maxAutoTurns) && raw.maxAutoTurns > 0
-			? Math.floor(raw.maxAutoTurns)
-			: DEFAULT_MAX_AUTO_TURNS;
-	const autoTurnsRaw =
-		typeof raw.autoTurns === "number" && Number.isFinite(raw.autoTurns) && raw.autoTurns >= 0
-			? Math.floor(raw.autoTurns)
-			: 0;
-	const autoTurns = Math.min(autoTurnsRaw, maxAutoTurns);
+	const deadline = normalizeTimestamp(raw.deadline);
 	const active = raw.active === true && goalText.trim().length > 0 && status === "working";
 
 	return {
 		active,
 		goalText: goalText.trim(),
 		status: active ? "working" : goalText.trim() ? status : "idle",
-		autoTurns,
-		maxAutoTurns,
+		deadline,
 		...normalizeWaitState(raw),
 	};
 }
@@ -171,8 +160,8 @@ function buildStatusText(ctx: ExtensionContext, state: GoalState): string | unde
 	if (state.active) {
 		const waitStatus = formatWaitStatus(state);
 		const label = waitStatus
-			? `🎯 goal · waiting(${waitStatus}) · ${state.autoTurns}/${state.maxAutoTurns}`
-			: `🎯 goal · working · ${state.autoTurns}/${state.maxAutoTurns}`;
+			? `🎯 goal · waiting(${waitStatus}) · deadline ${state.deadline}`
+			: `🎯 goal · working · deadline ${state.deadline}`;
 		return ctx.ui.theme.fg("accent", label);
 	}
 	if (state.status === "done") {
@@ -186,12 +175,12 @@ function buildStatusText(ctx: ExtensionContext, state: GoalState): string | unde
 
 function summarizeState(state: GoalState): string {
 	if (!state.goalText) {
-		return "No goal. Usage: /goal <task> | /goal clear";
+		return `No goal. ${USAGE}`;
 	}
 	return [
 		`Goal: ${state.goalText}`,
 		`Status: ${state.status}${state.active ? " (active)" : ""}`,
-		`Auto-turns: ${state.autoTurns}/${state.maxAutoTurns}`,
+		`Deadline: ${state.deadline ?? "none, restart with /goal --for <duration> <task>"}`,
 		`Wait: ${state.waitReason ? `${state.waitReason} @ ${state.resumeAt}` : "none"}`,
 	].join("\n");
 }
@@ -201,6 +190,7 @@ export default function goalExtension(pi: ExtensionAPI) {
 	let agentActive = false;
 	let queuedThisTurn = false;
 	let waitTimer: ReturnType<typeof setTimeout> | undefined;
+	let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
 	let lastCtx: ExtensionContext | undefined;
 
 	const clearWaitTimer = () => {
@@ -209,10 +199,10 @@ export default function goalExtension(pi: ExtensionAPI) {
 		waitTimer = undefined;
 	};
 
-	const syncState = (ctx: ExtensionContext) => {
-		lastCtx = ctx;
-		state = reconstructState(ctx);
-		ctx.ui.setStatus(STATUS_KEY, buildStatusText(ctx, state));
+	const clearTimers = () => {
+		clearWaitTimer();
+		if (deadlineTimer) clearTimeout(deadlineTimer);
+		deadlineTimer = undefined;
 	};
 
 	const persistState = (ctx: ExtensionContext) => {
@@ -232,7 +222,7 @@ export default function goalExtension(pi: ExtensionAPI) {
 	};
 
 	const stopGoal = (ctx: ExtensionContext, status: Exclude<GoalStatus, "working" | "idle">, reason?: string) => {
-		clearWaitTimer();
+		clearTimers();
 		clearWaitState();
 		state = {
 			...state,
@@ -244,10 +234,38 @@ export default function goalExtension(pi: ExtensionAPI) {
 	};
 
 	const clearGoal = (ctx: ExtensionContext, notify = true) => {
-		clearWaitTimer();
+		clearTimers();
 		state = createIdleState();
 		persistState(ctx);
 		if (notify) ctx.ui.notify("Goal cleared.", "info");
+	};
+
+	const expireGoal = (ctx: ExtensionContext): boolean => {
+		if (!state.active) return false;
+		if (state.deadline && Date.parse(state.deadline) > Date.now()) return false;
+		stopGoal(ctx, "blocked", state.deadline
+			? "Goal stopped: time budget exhausted."
+			: "Goal stopped: missing or invalid deadline. Restart with /goal --for <duration> <task>.");
+		return true;
+	};
+
+	const scheduleDeadline = (ctx: ExtensionContext) => {
+		if (deadlineTimer) clearTimeout(deadlineTimer);
+		deadlineTimer = undefined;
+		if (!state.active || !state.deadline) return;
+		const delayMs = Math.max(0, Date.parse(state.deadline) - Date.now());
+		deadlineTimer = setTimeout(() => {
+			deadlineTimer = undefined;
+			const activeCtx = lastCtx ?? ctx;
+			if (Date.parse(state.deadline!) > Date.now()) {
+				scheduleDeadline(activeCtx);
+				return;
+			}
+			clearWaitTimer();
+			// Only an active response and its tools defer expiry, not manual compaction.
+			if (!agentActive) expireGoal(activeCtx);
+		}, Math.min(delayMs, MAX_TIMER_DELAY_MS));
+		deadlineTimer.unref?.();
 	};
 
 	const scheduleWaitResume = (ctx: ExtensionContext, resumeOverride?: WaitState) => {
@@ -263,6 +281,14 @@ export default function goalExtension(pi: ExtensionAPI) {
 			waitTimer = undefined;
 			const activeCtx = lastCtx;
 			if (!activeCtx || !state.active || !state.goalText) return;
+			if (!state.deadline || Date.parse(state.deadline) <= Date.now()) {
+				if (!agentActive) expireGoal(activeCtx);
+				return;
+			}
+			if (Date.parse(resumeAt) > Date.now()) {
+				scheduleWaitResume(activeCtx);
+				return;
+			}
 			if (agentActive || !activeCtx.isIdle()) {
 				state = {
 					...state,
@@ -280,12 +306,12 @@ export default function goalExtension(pi: ExtensionAPI) {
 			queuedThisTurn = true;
 			pi.sendUserMessage(state.goalText, { deliverAs: "followUp" });
 			activeCtx.ui.notify(`Goal resumed: ${state.goalText}`, "info");
-		}, delayMs);
+		}, Math.min(delayMs, MAX_TIMER_DELAY_MS));
 		waitTimer.unref?.();
 	};
 
 	pi.registerCommand("goal", {
-		description: "Start, inspect, or clear persistent goal loop. Usage: /goal <task> | /goal clear | /goal done | /goal blocked",
+		description: `Start, inspect, or clear persistent goal loop. ${USAGE}`,
 		handler: async (args, ctx) => {
 			lastCtx = ctx;
 			const raw = args.trim();
@@ -317,25 +343,28 @@ export default function goalExtension(pi: ExtensionAPI) {
 				return;
 			}
 
-			const goalText = raw.trim();
-			if (!goalText) {
-				ctx.ui.notify("Usage: /goal <task>", "warning");
+			const match = raw.match(/^--for\s+(\d+)([smh])\s+([\s\S]+)$/);
+			const durationMs = match ? Number(match[1]) * (match[2] === "h" ? 3600000 : match[2] === "m" ? 60000 : 1000) : 0;
+			const deadlineMs = Date.now() + durationMs;
+			if (!match || !match[3].trim() || !Number.isSafeInteger(durationMs) || durationMs <= 0 || !Number.isFinite(new Date(deadlineMs).getTime())) {
+				ctx.ui.notify(USAGE, "warning");
 				return;
 			}
+			const goalText = match[3].trim();
 
-			clearWaitTimer();
+			clearTimers();
 			state = {
 				active: true,
 				goalText,
 				status: "working",
-				autoTurns: 0,
-				maxAutoTurns: DEFAULT_MAX_AUTO_TURNS,
+				deadline: new Date(deadlineMs).toISOString(),
 				waitReason: undefined,
 				pollSeconds: undefined,
 				resumeAt: undefined,
 			};
 			queuedThisTurn = false;
 			persistState(ctx);
+			scheduleDeadline(ctx);
 			pi.setSessionName(goalText);
 			ctx.ui.notify(`Goal started: ${goalText}`, "info");
 
@@ -349,14 +378,23 @@ export default function goalExtension(pi: ExtensionAPI) {
 		},
 	});
 
-	pi.on("session_start", async (_event, ctx) => {
-		syncState(ctx);
+	const restoreState = (ctx: ExtensionContext) => {
+		clearTimers();
+		agentActive = false;
+		queuedThisTurn = false;
+		lastCtx = ctx;
+		state = reconstructState(ctx);
+		if (expireGoal(ctx)) return;
+		ctx.ui.setStatus(STATUS_KEY, buildStatusText(ctx, state));
+		scheduleDeadline(ctx);
 		scheduleWaitResume(ctx);
-	});
+	};
 
-	pi.on("session_tree", async (_event, ctx) => {
-		syncState(ctx);
-		scheduleWaitResume(ctx);
+	pi.on("session_start", async (_event, ctx) => restoreState(ctx));
+	pi.on("session_tree", async (_event, ctx) => restoreState(ctx));
+	pi.on("session_shutdown", async () => {
+		clearTimers();
+		lastCtx = undefined;
 	});
 
 	pi.on("agent_start", async () => {
@@ -364,12 +402,13 @@ export default function goalExtension(pi: ExtensionAPI) {
 		queuedThisTurn = false;
 	});
 
-	pi.on("before_agent_start", async (event) => {
+	pi.on("before_agent_start", async (event, ctx) => {
+		if (!agentActive) expireGoal(ctx);
 		if (!state.active) {
 			delete event.systemPromptOptions.sections.profile_goal;
 			return;
 		}
-		event.systemPromptOptions.sections.profile_goal = `[GOAL ACTIVE]\nCurrent goal: ${state.goalText}\nContinue working toward this goal.\nDo not stop early for partial progress.\nAsk user only if blocked or ambiguity prevents progress.\nIf deferred external wait needed, final lines must be: [exit] ..., optional [WAIT:<reason> poll=<seconds>], then final [GOAL:working|done|blocked].\nEnd every assistant message with exactly one final-line goal marker: [GOAL:working] or [GOAL:done] or [GOAL:blocked].`;
+		event.systemPromptOptions.sections.profile_goal = `[GOAL ACTIVE]\nCurrent goal: ${state.goalText}\nDeadline: ${state.deadline}\nAt the deadline, finish the current response and its tools, then stop. Do not start further goal work.\nContinue working toward this goal.\nDo not stop early for partial progress.\nAsk user only if blocked or ambiguity prevents progress.\nIf deferred external wait needed, final lines must be: [exit] ..., optional [WAIT:<reason> poll=<seconds>], then final [GOAL:working|done|blocked].\nEnd every assistant message with exactly one final-line goal marker: [GOAL:working] or [GOAL:done] or [GOAL:blocked].`;
 	});
 
 	pi.on("agent_end", async (event, ctx) => {
@@ -377,7 +416,11 @@ export default function goalExtension(pi: ExtensionAPI) {
 		if (!agentActive) return;
 		agentActive = false;
 
-		if (!state.active || queuedThisTurn) return;
+		if (!state.active) return;
+		if (queuedThisTurn) {
+			expireGoal(ctx);
+			return;
+		}
 
 		const text = getLastAssistantTextFromMessages(
 			Array.isArray((event as { messages?: unknown[] }).messages)
@@ -396,21 +439,12 @@ export default function goalExtension(pi: ExtensionAPI) {
 			return;
 		}
 
+		if (expireGoal(ctx)) return;
+
 		if (marker !== "working") {
 			stopGoal(ctx, "blocked", "Goal stopped: missing or malformed goal marker.");
 			return;
 		}
-
-		const nextAutoTurns = state.autoTurns + 1;
-		if (nextAutoTurns > state.maxAutoTurns) {
-			stopGoal(ctx, "blocked", `Goal stopped: auto-turn cap reached (${state.maxAutoTurns}).`);
-			return;
-		}
-
-		state = {
-			...state,
-			autoTurns: nextAutoTurns,
-		};
 
 		if (wait) {
 			state = {

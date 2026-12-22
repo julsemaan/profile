@@ -11,6 +11,7 @@ function harness(entries: { type: string; customType: string; data: any }[] = []
 	let enabled = false;
 	let goalCommand: Function;
 	const ctx = {
+		isIdle: () => true,
 		sessionManager: { getBranch: () => entries },
 		ui: { setStatus() {}, notify() {}, theme: { fg: (_color: string, text: string) => text } },
 	};
@@ -44,7 +45,7 @@ function harness(entries: { type: string; customType: string; data: any }[] = []
 
 const goalText = "Wait for the build";
 const persistedGoal = () => ({
-	type: "custom", customType: "goal-state", data: { active: true, status: "working", goalText },
+	type: "custom", customType: "goal-state", data: { active: true, status: "working", goalText, deadline: new Date(Date.now() + 1800000).toISOString() },
 });
 const goalTask = { state: "working", summary: goalText };
 
@@ -91,6 +92,18 @@ for (const status of ["done", "blocked"]) {
 		assert.equal(h.latest.x_meta.pi.goal.status, status);
 	});
 }
+
+test("expiry removes the goal override without a model turn", async (t) => {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout"] });
+	const h = harness([persistedGoal()]);
+	await h.hook("session_start");
+	await h.hook("resources_discover");
+	assert.deepEqual(h.latest.task, goalTask);
+	t.mock.timers.tick(1800000);
+	assert.equal(h.latest.task, undefined);
+	assert.equal(h.latest.x_meta.pi.goal.active, false);
+	assert.equal(h.latest.x_meta.pi.goal.status, "blocked");
+});
 
 test("native lifecycle tracks concurrent IDs and background work across parent end", async () => {
 	const h = harness();
