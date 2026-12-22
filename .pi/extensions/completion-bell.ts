@@ -29,6 +29,7 @@ export default function completionBell(_pi: ExtensionAPI) {
 	let bellRungThisTurn = false;
 	let blockedCount = 0;
 	let questionBlockedThisTurn = false;
+	const activeSubagents = new Set<string>();
 
 	function clearBellTimer() {
 		if (bellTimer) {
@@ -38,7 +39,21 @@ export default function completionBell(_pi: ExtensionAPI) {
 	}
 
 	function shouldSkipBell() {
-		return bellRungThisTurn || blockedCount > 0 || questionBlockedThisTurn;
+		return bellRungThisTurn || blockedCount > 0 || questionBlockedThisTurn || activeSubagents.size > 0;
+	}
+
+	for (const name of ["subagents:created", "subagents:started"]) {
+		_pi.events.on(name, (data) => {
+			if (typeof data?.id !== "string") return;
+			clearBellTimer();
+			activeSubagents.add(data.id);
+		});
+	}
+	for (const name of ["subagents:completed", "subagents:failed"]) {
+		_pi.events.on(name, (data) => {
+			if (typeof data?.id !== "string") return;
+			activeSubagents.delete(data.id);
+		});
 	}
 
 	_pi.on("turn_start", () => {
@@ -95,5 +110,6 @@ export default function completionBell(_pi: ExtensionAPI) {
 
 	_pi.on("session_shutdown", () => {
 		clearBellTimer();
+		activeSubagents.clear();
 	});
 }

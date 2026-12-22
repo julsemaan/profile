@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 
 import completionBell from "../.pi/extensions/completion-bell.ts";
 
@@ -15,9 +16,12 @@ describe("completionBell extension", () => {
 	beforeEach(() => {
 		writes = [];
 		process.env.TMUX = "/tmp/fake-tmux,1,0";
-		process.stdout.write = ((chunk: unknown) => {
-			writes.push(chunk);
-			return true;
+		process.stdout.write = ((...args: Parameters<typeof process.stdout.write>) => {
+			if (args[0] === "\x07") {
+				writes.push(args[0]);
+				return true;
+			}
+			return originalWrite.apply(process.stdout, args);
 		}) as typeof process.stdout.write;
 	});
 
@@ -30,20 +34,108 @@ describe("completionBell extension", () => {
 		}
 	});
 
-	async function runTurn(hasUI: boolean) {
+	function setup(hasUI = true) {
 		const handlers = new Map<string, Handler>();
-		const pi = { on: (name: string, handler: Handler) => handlers.set(name, handler), events: { on: () => {} } };
-		completionBell(pi as any);
+		const events = new EventEmitter();
+		completionBell({ on: (name: string, handler: Handler) => handlers.set(name, handler), events } as any);
+		return {
+			events,
+			emit: (name: string, event: unknown = {}) => handlers.get(name)?.(event, { hasUI }),
+		};
+	}
 
-		const ctx = { hasUI };
-		handlers.get("agent_start")?.({}, ctx);
-		handlers.get("agent_end")?.(successfulEnd, ctx);
-		await new Promise((resolve) => setTimeout(resolve, 300));
+	const waitForBell = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+	async function runTurn(hasUI: boolean) {
+		const { emit } = setup(hasUI);
+		emit("agent_start");
+		emit("agent_end", successfulEnd);
+		await waitForBell();
 	}
 
 	it("does not ring in sessions without a UI", async () => {
 		await runTurn(false);
 		assert.equal(writes.filter((w) => w === "\x07").length, 0);
+	});
+
+	it("does not ring when the parent finishes with an active child", async () => {
+		const { events, emit } = setup();
+		emit("agent_start");
+		events.emit("subagents:created", { id: "child" });
+		emit("agent_end", successfulEnd);
+		await waitForBell();
+		assert.equal(writes.length, 0);
+	});
+
+	for (const terminalEvent of ["subagents:completed", "subagents:failed"]) {
+		it(`tracks duplicate lifecycle events and multiple children across parent turns until ${terminalEvent}`, async () => {
+			const { events, emit } = setup();
+			emit("agent_start");
+			for (const id of ["first", "second"]) {
+				for (const name of ["subagents:created", "subagents:started", "subagents:started"]) {
+					events.emit(name, { id });
+				}
+			}
+			events.emit(terminalEvent, { id: "first" });
+			emit("agent_end", successfulEnd);
+			await waitForBell();
+			assert.equal(writes.length, 0, "one unfinished child still suppresses the bell");
+
+			emit("agent_start");
+			emit("agent_end", successfulEnd);
+			await waitForBell();
+			assert.equal(writes.length, 0, "background work survives parent turns");
+
+			events.emit(terminalEvent, { id: "second" });
+			await waitForBell();
+			assert.equal(writes.length, 0, "child termination does not ring directly");
+
+			emit("agent_start");
+			emit("agent_end", successfulEnd);
+			await waitForBell();
+			assert.equal(writes.length, 1, "parent completion rings after all children finish");
+		});
+	}
+
+	for (const name of ["subagents:created", "subagents:started"]) {
+		it(`cancels a pending bell on ${name} during debounce`, async () => {
+			const { events, emit } = setup();
+			emit("agent_start");
+			emit("agent_end", successfulEnd);
+			events.emit(name, { id: "child" });
+			events.emit("subagents:completed", { id: "child" });
+			await waitForBell();
+			assert.equal(writes.length, 0, "even a short-lived child cancels the pending bell");
+		});
+	}
+
+	for (const stopReason of ["error", "aborted"]) {
+		it(`does not ring after ${stopReason}`, async () => {
+			const { emit } = setup();
+			emit("agent_start");
+			emit("agent_end", { messages: [{ role: "assistant", stopReason }] });
+			await waitForBell();
+			assert.equal(writes.length, 0);
+		});
+	}
+
+	it("does not ring after a question was answered in the same turn", async () => {
+		const { events, emit } = setup();
+		emit("agent_start");
+		events.emit("herdr:blocked", { active: true, label: "Waiting for user input" });
+		events.emit("herdr:blocked", { active: false });
+		emit("agent_end", successfulEnd);
+		await waitForBell();
+		assert.equal(writes.length, 0);
+	});
+
+	it("cancels a pending bell on session shutdown", async () => {
+		const { emit } = setup();
+		emit("agent_start");
+		emit("agent_end", successfulEnd);
+		emit("session_shutdown");
+		await waitForBell();
+		assert.equal(writes.length, 0);
 	});
 
 	it("rings once in interactive sessions", async () => {
