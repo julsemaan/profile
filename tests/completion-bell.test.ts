@@ -129,6 +129,51 @@ describe("completionBell extension", () => {
 		assert.equal(writes.length, 0);
 	});
 
+	for (const goalFirst of [true, false]) {
+		it(`rings once before the next goal turn when ${goalFirst ? "goal" : "completion bell"} handles agent_end first`, (t) => {
+			t.mock.timers.enable({ apis: ["setTimeout"] });
+			const { events, emit } = setup();
+			emit("agent_start");
+			emit("turn_start");
+			emit("turn_end");
+			emit("turn_start");
+			assert.equal(writes.length, 0, "tool turns do not ring");
+			if (!goalFirst) emit("agent_end", successfulEnd);
+			assert.equal(writes.length, 0, "normal completion waits for idle");
+			events.emit("goal:follow-up");
+			assert.equal(writes.length, 1, "the follow-up signal rings synchronously");
+			if (goalFirst) emit("agent_end", successfulEnd);
+			t.mock.timers.tick(250);
+			assert.equal(writes.length, 1, "the idle bell does not duplicate the immediate bell");
+
+			emit("agent_start");
+			emit("turn_start");
+			emit("agent_end", successfulEnd);
+			t.mock.timers.tick(249);
+			assert.equal(writes.length, 1);
+			t.mock.timers.tick(1);
+			assert.equal(writes.length, 2, "final completion still rings after the debounce");
+		});
+	}
+
+	for (const [name, data] of [
+		["subagents:started", { id: "child" }],
+		["herdr:blocked", { active: true }],
+		["herdr:blocked", { active: true, label: "Waiting for user input" }],
+	] as const) {
+		it(`suppresses the immediate goal bell for ${"label" in data ? data.label : name}`, (t) => {
+			t.mock.timers.enable({ apis: ["setTimeout"] });
+			const { events, emit } = setup();
+			emit("agent_start");
+			events.emit(name, data);
+			if ("label" in data) events.emit("herdr:blocked", { active: false });
+			events.emit("goal:follow-up");
+			emit("agent_end", successfulEnd);
+			t.mock.timers.tick(250);
+			assert.equal(writes.length, 0);
+		});
+	}
+
 	it("cancels a pending bell on session shutdown", async () => {
 		const { emit } = setup();
 		emit("agent_start");

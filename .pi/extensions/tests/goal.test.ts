@@ -2,16 +2,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import goal from "../goal.ts";
 
-function harness(t: any, entries: any[] = []) {
+function harness(t: any, entries: any[] = [], hasUI = true) {
 	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-01-01T00:00:00Z") });
 	const hooks = new Map<string, Function>();
 	const messages: any[] = [];
+	const followUpAt: number[] = [];
 	const notifications: string[] = [];
 	let command: Function;
 	let idle = true;
 	let changes = 0;
 	let aborts = 0;
 	const ctx = {
+		hasUI,
 		abort() { aborts++; },
 		isIdle: () => idle,
 		sessionManager: { getBranch: () => entries },
@@ -21,12 +23,15 @@ function harness(t: any, entries: any[] = []) {
 		on(name: string, fn: Function) { hooks.set(name, fn); },
 		registerCommand(_name: string, spec: any) { command = spec.handler; },
 		appendEntry(customType: string, data: any) { entries.push({ type: "custom", customType, data }); },
-		events: { emit() { changes++; } },
+		events: { emit(name: string) {
+			if (name === "goal:changed") changes++;
+			if (name === "goal:follow-up") followUpAt.push(messages.length);
+		} },
 		sendUserMessage(text: string, options: any) { messages.push({ text, options }); },
 		setSessionName() {},
 	} as any);
 	return {
-		entries, messages, notifications,
+		entries, messages, notifications, followUpAt,
 		get state() { return entries.at(-1)?.data; },
 		get changes() { return changes; },
 		get aborts() { return aborts; },
@@ -298,7 +303,27 @@ test("duplicate agent_end events do not queue duplicate follow-ups", async (t) =
 	await h.start();
 	await h.end();
 	assert.equal(h.messages.length, 3);
+	assert.deepEqual(h.followUpAt, [1, 2], "signals once before each immediate follow-up is queued");
 });
+
+for (const { name, text, stopReason, hasUI, queued = 1 } of [
+	{ name: "a deferred wait", text: "[WAIT:ci poll=2]\n[GOAL:working]", queued: 2 },
+	{ name: "a done marker", text: "[GOAL:done]" },
+	{ name: "a blocked marker", text: "[GOAL:blocked]" },
+	{ name: "a provider error", stopReason: "error" },
+	{ name: "an aborted response", stopReason: "aborted", queued: 2 },
+	{ name: "a headless session", hasUI: false, queued: 2 },
+]) {
+	test(`does not signal an immediate goal bell for ${name}`, async (t) => {
+		const h = harness(t, [], hasUI);
+		await h.command("--for 1m task");
+		await h.start();
+		await h.end(text, stopReason);
+		t.mock.timers.tick(2_000);
+		assert.deepEqual(h.followUpAt, []);
+		assert.equal(h.messages.length, queued, "existing follow-up scheduling is unchanged");
+	});
+}
 
 test("processes goal markers after Pi delivers a queued replacement", async (t) => {
 	const h = harness(t);

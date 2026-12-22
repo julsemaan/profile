@@ -56,6 +56,14 @@ export default function completionBell(_pi: ExtensionAPI) {
 		});
 	}
 
+	_pi.events.on("goal:follow-up", () => {
+		if (shouldSkipBell()) return;
+		// The next goal turn can start before the idle timer fires.
+		clearBellTimer();
+		bellRungThisTurn = true;
+		ringTmuxBellOnce();
+	});
+
 	_pi.on("turn_start", () => {
 		clearBellTimer();
 	});
