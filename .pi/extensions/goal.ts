@@ -112,15 +112,6 @@ function getAssistantText(message: AssistantMessage): string {
 		.trim();
 }
 
-function getLastAssistantTextFromMessages(messages: unknown[]): string {
-	for (let i = messages.length - 1; i >= 0; i -= 1) {
-		const message = messages[i];
-		if (!isAssistantMessage(message)) continue;
-		return getAssistantText(message);
-	}
-	return "";
-}
-
 function parseWaitLine(line: string): WaitState | undefined {
 	const match = line.match(WAIT_LINE_RE);
 	if (!match) return undefined;
@@ -188,7 +179,8 @@ function summarizeState(state: GoalState): string {
 export default function goalExtension(pi: ExtensionAPI) {
 	let state = createIdleState();
 	let agentActive = false;
-	let queuedThisTurn = false;
+	let awaitingGoalPrompt = false;
+	let providerErrorPending = false;
 	let waitTimer: ReturnType<typeof setTimeout> | undefined;
 	let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
 	let lastCtx: ExtensionContext | undefined;
@@ -199,7 +191,9 @@ export default function goalExtension(pi: ExtensionAPI) {
 		waitTimer = undefined;
 	};
 
-	const clearTimers = () => {
+	const resetGoalWork = () => {
+		awaitingGoalPrompt = false;
+		providerErrorPending = false;
 		clearWaitTimer();
 		if (deadlineTimer) clearTimeout(deadlineTimer);
 		deadlineTimer = undefined;
@@ -222,7 +216,7 @@ export default function goalExtension(pi: ExtensionAPI) {
 	};
 
 	const stopGoal = (ctx: ExtensionContext, status: Exclude<GoalStatus, "working" | "idle">, reason?: string) => {
-		clearTimers();
+		resetGoalWork();
 		clearWaitState();
 		state = {
 			...state,
@@ -234,7 +228,7 @@ export default function goalExtension(pi: ExtensionAPI) {
 	};
 
 	const clearGoal = (ctx: ExtensionContext, notify = true) => {
-		clearTimers();
+		resetGoalWork();
 		state = createIdleState();
 		persistState(ctx);
 		if (notify) ctx.ui.notify("Goal cleared.", "info");
@@ -303,7 +297,6 @@ export default function goalExtension(pi: ExtensionAPI) {
 
 			clearWaitState();
 			persistState(activeCtx);
-			queuedThisTurn = true;
 			pi.sendUserMessage(state.goalText, { deliverAs: "followUp" });
 			activeCtx.ui.notify(`Goal resumed: ${state.goalText}`, "info");
 		}, Math.min(delayMs, MAX_TIMER_DELAY_MS));
@@ -352,7 +345,7 @@ export default function goalExtension(pi: ExtensionAPI) {
 			}
 			const goalText = match[3].trim();
 
-			clearTimers();
+			resetGoalWork();
 			state = {
 				active: true,
 				goalText,
@@ -362,7 +355,6 @@ export default function goalExtension(pi: ExtensionAPI) {
 				pollSeconds: undefined,
 				resumeAt: undefined,
 			};
-			queuedThisTurn = false;
 			persistState(ctx);
 			scheduleDeadline(ctx);
 			pi.setSessionName(goalText);
@@ -371,7 +363,7 @@ export default function goalExtension(pi: ExtensionAPI) {
 			if (ctx.isIdle()) {
 				pi.sendUserMessage(goalText);
 			} else {
-				queuedThisTurn = true;
+				awaitingGoalPrompt = true;
 				pi.sendUserMessage(goalText, { deliverAs: "followUp" });
 				ctx.ui.notify("Goal armed. Applies next turn.", "info");
 			}
@@ -379,9 +371,8 @@ export default function goalExtension(pi: ExtensionAPI) {
 	});
 
 	const restoreState = (ctx: ExtensionContext) => {
-		clearTimers();
+		resetGoalWork();
 		agentActive = false;
-		queuedThisTurn = false;
 		lastCtx = ctx;
 		state = reconstructState(ctx);
 		if (expireGoal(ctx)) return;
@@ -393,13 +384,20 @@ export default function goalExtension(pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => restoreState(ctx));
 	pi.on("session_tree", async (_event, ctx) => restoreState(ctx));
 	pi.on("session_shutdown", async () => {
-		clearTimers();
+		resetGoalWork();
 		lastCtx = undefined;
 	});
 
 	pi.on("agent_start", async () => {
 		agentActive = true;
-		queuedThisTurn = false;
+	});
+
+	pi.on("message_start", async ({ message }) => {
+		// Pi may retry the old prompt before delivering the queued goal prompt.
+		if (!awaitingGoalPrompt || message.role !== "user") return;
+		const { content } = message;
+		const text = typeof content === "string" ? content : content[0]?.type === "text" ? content[0].text : undefined;
+		if (text === state.goalText) awaitingGoalPrompt = false;
 	});
 
 	pi.on("before_agent_start", async (event, ctx) => {
@@ -417,17 +415,23 @@ export default function goalExtension(pi: ExtensionAPI) {
 		agentActive = false;
 
 		if (!state.active) return;
-		if (queuedThisTurn) {
+		if (awaitingGoalPrompt) {
 			expireGoal(ctx);
 			return;
 		}
 
-		const text = getLastAssistantTextFromMessages(
-			Array.isArray((event as { messages?: unknown[] }).messages)
-				? (event as { messages?: unknown[] }).messages || []
-				: [],
-		);
-		const { goal: marker, wait } = parseFinalMarkers(text);
+		const message = event.messages?.findLast(isAssistantMessage);
+		if (message?.stopReason === "error") {
+			// Pi decides whether to retry after this event, before agent_settled.
+			if (!expireGoal(ctx)) providerErrorPending = true;
+			return;
+		}
+		if (providerErrorPending && (!message || message.stopReason === "aborted")) {
+			expireGoal(ctx);
+			return;
+		}
+		providerErrorPending = false;
+		const { goal: marker, wait } = parseFinalMarkers(message ? getAssistantText(message) : "");
 
 		if (marker === "done") {
 			stopGoal(ctx, "done", "Goal done.");
@@ -460,7 +464,15 @@ export default function goalExtension(pi: ExtensionAPI) {
 
 		clearWaitState();
 		persistState(ctx);
-		queuedThisTurn = true;
+		if (ctx.hasUI && message?.stopReason === "stop" && !ctx.signal?.aborted) {
+			pi.events.emit("goal:follow-up", undefined);
+		}
 		pi.sendUserMessage(FOLLOW_UP_PROMPT, { deliverAs: "followUp" });
+	});
+
+	pi.on("agent_settled", async (_event, ctx) => {
+		awaitingGoalPrompt = false;
+		if (!providerErrorPending || expireGoal(ctx)) return;
+		stopGoal(ctx, "blocked", "Goal stopped: provider error.");
 	});
 }

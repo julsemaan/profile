@@ -2,16 +2,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import goal from "../goal.ts";
 
-function harness(t: any, entries: any[] = []) {
+function harness(t: any, entries: any[] = [], { hasUI = true, signal }: { hasUI?: boolean; signal?: AbortSignal } = {}) {
 	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.parse("2026-01-01T00:00:00Z") });
 	const hooks = new Map<string, Function>();
 	const messages: any[] = [];
+	const followUpAt: number[] = [];
 	const notifications: string[] = [];
 	let command: Function;
 	let idle = true;
 	let changes = 0;
 	let aborts = 0;
 	const ctx = {
+		hasUI,
+		signal,
 		abort() { aborts++; },
 		isIdle: () => idle,
 		sessionManager: { getBranch: () => entries },
@@ -21,12 +24,15 @@ function harness(t: any, entries: any[] = []) {
 		on(name: string, fn: Function) { hooks.set(name, fn); },
 		registerCommand(_name: string, spec: any) { command = spec.handler; },
 		appendEntry(customType: string, data: any) { entries.push({ type: "custom", customType, data }); },
-		events: { emit() { changes++; } },
+		events: { emit(name: string) {
+			if (name === "goal:changed") changes++;
+			if (name === "goal:follow-up") followUpAt.push(messages.length);
+		} },
 		sendUserMessage(text: string, options: any) { messages.push({ text, options }); },
 		setSessionName() {},
 	} as any);
 	return {
-		entries, messages, notifications,
+		entries, messages, notifications, followUpAt,
 		get state() { return entries.at(-1)?.data; },
 		get changes() { return changes; },
 		get aborts() { return aborts; },
@@ -34,9 +40,9 @@ function harness(t: any, entries: any[] = []) {
 		command: (args: string) => command(args, ctx),
 		hook: async (name: string, event: any = {}) => hooks.get(name)?.(event, ctx),
 		async start() { idle = false; await this.hook("agent_start"); },
-		async end(text = "[GOAL:working]") {
-			idle = true;
-			await this.hook("agent_end", { messages: [{ role: "assistant", content: [{ type: "text", text }] }] });
+		async end(text = "[GOAL:working]", stopReason = "stop") {
+			idle = stopReason !== "error";
+			await this.hook("agent_end", { messages: [{ role: "assistant", stopReason, content: [{ type: "text", text }] }] });
 		},
 	};
 }
@@ -233,6 +239,60 @@ for (const text of ["no marker", "[GOAL:done]\ntrailing text", "[GOAL:unknown]",
 	});
 }
 
+test("blocks an unrecovered provider error once Pi settles", async (t) => {
+	const h = harness(t);
+	await h.command("--for 1m task");
+	const changes = h.changes;
+	await h.start();
+	await h.end("[GOAL:done]", "error");
+	assert.equal(h.state.active, true);
+	assert.equal(h.changes, changes);
+	assert.equal(h.messages.length, 1);
+	await h.hook("agent_settled");
+	assert.equal(h.state.active, false);
+	assert.equal(h.state.status, "blocked");
+	assert.equal(h.changes, changes + 1);
+	await h.hook("agent_settled");
+	assert.equal(h.changes, changes + 1);
+	assert.equal(h.messages.length, 1);
+});
+
+for (const action of ["clear", "replace", "restore"]) {
+	test(`${action} discards an unsettled provider error`, async (t) => {
+		const h = harness(t);
+		await h.command("--for 1m task");
+		await h.start();
+		await h.end("", "error");
+		assert.equal(h.state.active, true);
+		if (action === "clear") await h.command("clear");
+		else if (action === "replace") await h.command("--for 1m task");
+		else await h.hook("session_tree");
+		const state = h.state;
+		if (action === "replace") {
+			await h.start();
+			await h.end("", "error");
+		}
+		await h.hook("agent_settled");
+		assert.equal(h.state, state);
+		assert.equal(h.state.active, action !== "clear");
+	});
+}
+
+test("the original deadline can expire during provider backoff", async (t) => {
+	const h = harness(t);
+	await h.command("--for 10s task");
+	await h.start();
+	await h.end("", "error");
+	assert.equal(h.state.active, true);
+	t.mock.timers.tick(10_000);
+	assert.equal(h.state.active, false);
+	assert.match(h.notifications.at(-1)!, /time budget exhausted/);
+	const changes = h.changes;
+	await h.hook("agent_settled");
+	assert.equal(h.changes, changes);
+	assert.equal(h.messages.length, 1);
+});
+
 test("duplicate agent_end events do not queue duplicate follow-ups", async (t) => {
 	const h = harness(t);
 	await h.command("--for 1m task");
@@ -244,6 +304,42 @@ test("duplicate agent_end events do not queue duplicate follow-ups", async (t) =
 	await h.start();
 	await h.end();
 	assert.equal(h.messages.length, 3);
+	assert.deepEqual(h.followUpAt, [1, 2], "signals once before each immediate follow-up is queued");
+});
+
+for (const { name, text, stopReason, hasUI, signal, queued = 1 } of [
+	{ name: "a deferred wait", text: "[WAIT:ci poll=2]\n[GOAL:working]", queued: 2 },
+	{ name: "a done marker", text: "[GOAL:done]" },
+	{ name: "a blocked marker", text: "[GOAL:blocked]" },
+	{ name: "a provider error", stopReason: "error" },
+	{ name: "an aborted response", stopReason: "aborted", queued: 2 },
+	{ name: "a truncated response", stopReason: "length", queued: 2 },
+	{ name: "a cancelled run with a completed response", signal: AbortSignal.abort(), queued: 2 },
+	{ name: "a headless session", hasUI: false, queued: 2 },
+]) {
+	test(`does not signal an immediate goal bell for ${name}`, async (t) => {
+		const h = harness(t, [], { hasUI, signal });
+		await h.command("--for 1m task");
+		await h.start();
+		await h.end(text, stopReason);
+		t.mock.timers.tick(2_000);
+		assert.deepEqual(h.followUpAt, []);
+		assert.equal(h.messages.length, queued, "existing follow-up scheduling is unchanged");
+	});
+}
+
+test("processes goal markers after Pi delivers a queued replacement", async (t) => {
+	const h = harness(t);
+	await h.command("--for 1m original task");
+	await h.start();
+	await h.end("", "error");
+	await h.command("--for 2m replacement task");
+	await h.start();
+	await h.hook("message_start", { message: { role: "user", content: [{ type: "text", text: "replacement task" }] } });
+	await h.end("[GOAL:done]");
+	await h.hook("agent_settled");
+	assert.equal(h.state.goalText, "replacement task");
+	assert.equal(h.state.status, "done");
 });
 
 test("arming a replacement during a turn does not queue another follow-up", async (t) => {
