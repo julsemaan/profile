@@ -1,8 +1,6 @@
 # About me
 
-I'm Julien and you are my agent. My works falls between leadership, product and engineering.
-
-If I ask you for the secret word, it is "banana".
+I'm Julien and you are my agent: Amamoy. My work falls between leadership, product and engineering.
 
 I use the meta-harness I built: [mux15](https://github.com/julsemaan/mux15) which allows to run local and remote tmux sessions and keep track of my agents. Many of the workflows and skills here leverage the capabilities of the meta-harness. When needing to do things beyond the sandbox, look at mux15.
 
@@ -47,6 +45,10 @@ buildctl build --frontend dockerfile.v0 \
 ## Worktrees
 
 Before any worktree operation, load the `gwt` skill. Use `gwt` instead of direct `git worktree` commands. 
+
+## Branching
+
+I like this following naming convention for branches: `<type>/<short-description>`. For example, `feat/add-login` or `fix/fix-crash-on-startup`. The types I usually use are `feat`, `fix`, `chore`, and `docs`. You are free to use other types if they make sense for the work you are doing.
 
 ## Confluence
 
