@@ -15,9 +15,8 @@ export type ModelMap = Record<ModelAlias, AliasConfig>;
 
 export const BUILTIN_ALIASES: readonly ModelAlias[] = ["custom/large", "custom/medium", "custom/small"];
 
-const GPT_SOL_MODEL_ID = "gpt-6.1-sol";
+const GPT_SOL_MODEL_ID = "gpt-6.2-sol";
 const GPT_LUNA_MODEL_ID = "gpt-6-luna";
-const DEEPSEEK_PRO_MODEL_ID = "deepseek-flash";
 const DEEPSEEK_FLASH_MODEL_ID = "deepseek-flash";
 const OPENROUTER_LARGE_MODEL_ID = "meta/muse-spark-1.3-contributor";
 const OPENROUTER_MEDIUM_MODEL_ID = "z-ai/glm-5.3-flash";
@@ -28,27 +27,17 @@ function modelRef(prefix: string, modelId: string): string {
 
 export const MODEL_PROFILES = {
 	claude: {
-		"custom/large": { model: modelRef("claude-bridge", "claude-opus-5-5"), thinkingLevel: "high" },
-		"custom/medium": { model: modelRef("claude-bridge", "claude-opus-5-5"), thinkingLevel: "medium" },
+		"custom/large": { model: modelRef("claude-bridge", "claude-fable-5-2"), thinkingLevel: "high" },
+		"custom/medium": { model: modelRef("claude-bridge", "claude-opus-5-6"), thinkingLevel: "medium" },
 		"custom/small": { model: modelRef("claude-bridge", "claude-haiku-5-5"), thinkingLevel: "high" },
 	},
-	openrouterHybrid: {
-		"custom/large": { model: modelRef("openai-codex", GPT_SOL_MODEL_ID), thinkingLevel: "high" },
-		"custom/medium": { model: modelRef("openrouter/z-ai", OPENROUTER_MEDIUM_MODEL_ID), thinkingLevel: "high" },
-		"custom/small": { model: modelRef("openrouter/openai", GPT_LUNA_MODEL_ID), thinkingLevel: "high" },
-	},
-	openrouterFull: {
-		"custom/large": { model: modelRef("openrouter", OPENROUTER_LARGE_MODEL_ID), thinkingLevel: "xhigh" },
-		"custom/medium": { model: modelRef("openrouter", OPENROUTER_MEDIUM_MODEL_ID), thinkingLevel: "max" },
-		"custom/small": { model: modelRef("openrouter", OPENROUTER_MEDIUM_MODEL_ID), thinkingLevel: "high" },
-	},
 	deep: {
-		"custom/large": { model: modelRef("deepseek", DEEPSEEK_PRO_MODEL_ID), thinkingLevel: "max" },
+		"custom/large": { model: modelRef("deepseek", DEEPSEEK_FLASH_MODEL_ID), thinkingLevel: "max" },
 		"custom/medium": { model: modelRef("deepseek", DEEPSEEK_FLASH_MODEL_ID), thinkingLevel: "max" },
 		"custom/small": { model: modelRef("deepseek", DEEPSEEK_FLASH_MODEL_ID), thinkingLevel: "max" },
 	},
 	priv: {
-		"custom/large": { model: modelRef("openai-codex", GPT_SOL_MODEL_ID), thinkingLevel: "high" },
+		"custom/large": { model: modelRef("openai-codex", "gpt-6.3-astra"), thinkingLevel: "high" },
 		"custom/medium": { model: modelRef("openai-codex", GPT_SOL_MODEL_ID), thinkingLevel: "medium" },
 		"custom/small": { model: modelRef("openai-codex", GPT_LUNA_MODEL_ID), thinkingLevel: "high" },
 	},
@@ -57,6 +46,16 @@ export const MODEL_PROFILES = {
 		"custom/medium": { model: modelRef("github-copilot", GPT_LUNA_MODEL_ID), thinkingLevel: "max" },
 		"custom/small": { model: modelRef("github-copilot", GPT_LUNA_MODEL_ID), thinkingLevel: "high" },
 	},
+//	openrouterHybrid: {
+//		"custom/large": { model: modelRef("openai-codex", GPT_SOL_MODEL_ID), thinkingLevel: "high" },
+//		"custom/medium": { model: modelRef("openrouter/z-ai", OPENROUTER_MEDIUM_MODEL_ID), thinkingLevel: "high" },
+//		"custom/small": { model: modelRef("openrouter/openai", GPT_LUNA_MODEL_ID), thinkingLevel: "high" },
+//	},
+//	openrouterFull: {
+//		"custom/large": { model: modelRef("openrouter", OPENROUTER_LARGE_MODEL_ID), thinkingLevel: "xhigh" },
+//		"custom/medium": { model: modelRef("openrouter", OPENROUTER_MEDIUM_MODEL_ID), thinkingLevel: "max" },
+//		"custom/small": { model: modelRef("openrouter", OPENROUTER_MEDIUM_MODEL_ID), thinkingLevel: "high" },
+//	},
 } satisfies Record<string, ModelMap>;
 
 export type BuiltinProfile = keyof typeof MODEL_PROFILES;
