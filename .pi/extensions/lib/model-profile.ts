@@ -28,7 +28,7 @@ function modelRef(prefix: string, modelId: string): string {
 export const MODEL_PROFILES = {
 	claude: {
 		"custom/large": { model: modelRef("claude-bridge", "claude-fable-5-2"), thinkingLevel: "high" },
-		"custom/medium": { model: modelRef("claude-bridge", "claude-opus-5-6"), thinkingLevel: "medium" },
+		"custom/medium": { model: modelRef("claude-bridge", "claude-opus-5-6"), thinkingLevel: "high" },
 		"custom/small": { model: modelRef("claude-bridge", "claude-haiku-5-5"), thinkingLevel: "high" },
 	},
 	deep: {
@@ -38,7 +38,7 @@ export const MODEL_PROFILES = {
 	},
 	priv: {
 		"custom/large": { model: modelRef("openai-codex", "gpt-6.3-astra"), thinkingLevel: "high" },
-		"custom/medium": { model: modelRef("openai-codex", GPT_SOL_MODEL_ID), thinkingLevel: "medium" },
+		"custom/medium": { model: modelRef("openai-codex", GPT_SOL_MODEL_ID), thinkingLevel: "high" },
 		"custom/small": { model: modelRef("openai-codex", GPT_LUNA_MODEL_ID), thinkingLevel: "high" },
 	},
 	copilotPriv: {
