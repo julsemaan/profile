@@ -71,16 +71,16 @@ def run_stage(args, job, stage, payload):
     ]))
     try:
         result = subprocess.run([
-            'letee', 'tmux', '-S', str(args.socket), 'run-shell', '-b',
+            'mux15', 'tmux', '-S', str(args.socket), 'run-shell', '-b',
             '-t', args.source_pane, command,
         ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, timeout=args.timeout)
     except subprocess.TimeoutExpired:
-        raise StageError('letee timed out') from None
+        raise StageError('mux15 timed out') from None
     except OSError:
-        raise StageError('could not invoke letee') from None
+        raise StageError('could not invoke mux15') from None
     if result.returncode:
-        raise StageError(f'letee exited with status {result.returncode}')
+        raise StageError(f'mux15 exited with status {result.returncode}')
 
     deadline = time.monotonic() + args.timeout
     try:

@@ -28,7 +28,7 @@ const mounts = [{ host: "/host/project", container: workspace }];
 const hyperlink = (label: string, uri: string) => `\x1b]8;;${uri}\x1b\\${label}\x1b]8;;\x1b\\`;
 const link = (text: string) => linkFiles(text, workspace, mounts, hyperlink);
 const linked = (label: string, target: string, ticks = "`") =>
-  `${ticks}${hyperlink(label, `letee-open:///host/project/${target}`)}${ticks}`;
+  `${ticks}${hyperlink(label, `mux15-open:///host/project/${target}`)}${ticks}`;
 
 test("relative paths and line numbers retain their label", () => {
   assert.equal(link("See src/main.ts:42."), `See ${linked("src/main.ts:42", "src/main.ts?line=42")}.`);
@@ -76,7 +76,7 @@ test("mount decoding and most-specific directory-boundary matching", () => {
 test("existing Markdown links, reference links, URLs and fenced code stay unchanged", () => {
   const protectedText = [
     "[src/main.ts](https://example.com/a_(b)) ![src/img.png](img.png)",
-    "[src/main.ts](<letee-open:///host/project/src/main.ts?line=42>)",
+    "[src/main.ts](<mux15-open:///host/project/src/main.ts?line=42>)",
     "[label](<file)src/main.ts> \"title\")",
     '[label](target "title) src/main.ts")',
     "[src/main.ts][ref] and [src/main.ts]",
@@ -105,7 +105,7 @@ test("streaming updates, repeated renders and open code fences are safe", () => 
   const quoted = link('"src/my file.ts:3"');
   assert.equal(link(quoted), quoted);
   assert.equal(link('"[web](https://example.com)"'), '"[web](https://example.com)"');
-  assert.match(complete, /letee-open:/);
+  assert.match(complete, /mux15-open:/);
 });
 
 test("multiline links, code spans and nested code blocks are untouched", () => {

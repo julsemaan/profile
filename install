@@ -234,7 +234,7 @@ function route_stderr_on_failure {
   )
 }
 
-function install_letee_for_user {
+function install_mux15_for_user {
   local home="$1" user="$2" helper="$3" user_shell="$4"
   local -a runner=(/usr/bin/env -i "HOME=$home" "SHELL=${user_shell:-/bin/sh}" "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" /bin/bash)
 
@@ -248,7 +248,7 @@ function install_letee_for_user {
 
   # Open the helper before switching users so it works from a root-only clone.
   if ! route_stderr_on_failure "${runner[@]}" < "$helper"; then
-    printf 'Letee installation failed for %s\n' "$user" >&2
+    printf 'mux15 installation failed for %s\n' "$user" >&2
   fi
 }
 
@@ -397,7 +397,7 @@ for home in "${homes[@]}"; do
       install_tpm $home
       install_nvim_profile $home
       install_pi_global_config $home `basename $home` $d
-      install_letee_for_user "$home" "$user" "$d/profile/install-letee.sh" "$user_shell"
+      install_mux15_for_user "$home" "$user" "$d/profile/install-mux15.sh" "$user_shell"
       trigger_bashrc_reload_for_user $home `basename $home`
     fi
   fi

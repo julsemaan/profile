@@ -3,10 +3,10 @@
 ## Links
 
 In Ghostty 1.3.1 on Linux, use Ctrl+Shift+click while Pi captures mouse input.
-Letee forwards OSC 8 hyperlink capability only when its outer tmux client reports
+mux15 forwards OSC 8 hyperlink capability only when its outer tmux client reports
 `hyperlinks`. Passthrough alone does not enable links.
 
-The sandbox uses Letee's bundled tmux client instead of Debian's older client.
+The sandbox uses mux15's bundled tmux client instead of Debian's older client.
 Publish the updated base image, then run `pi-unleashed-safely --rebuild` to consume
 it. The client must remain compatible with the host's tmux server.
 
@@ -24,20 +24,20 @@ Pi's hyperlink setting. Verify Ghostty and the outer client's detection first.
 
 ## Open assistant file references in Neovim
 
-Inside Letee, Ctrl+click a file link in a Pi assistant reply to open it in the
+Inside mux15, Ctrl+click a file link in a Pi assistant reply to open it in the
 existing Neovim pane in that same inner tmux window. A `:42` suffix moves to line
-42. Modified buffers remain in Neovim with their unsaved text. Letee focuses the
+42. Modified buffers remain in Neovim with their unsaved text. mux15 focuses the
 editor only after the open succeeds. Ordinary web links
 keep their terminal gesture described above.
 
 The source window must contain exactly one live Neovim registered by the updated
 `julsemaan/nvim-profile`. It registers its RPC socket and executable, so SSH tmux
 servers do not need Neovim on their own PATH. No editor, a disconnected socket, or several live
-editors produces an error. Letee never searches another window, starts an editor,
+editors produces an error. mux15 never searches another window, starts an editor,
 or discards unsaved changes. If the current buffer cannot be left safely, the
 open fails and focus stays in Pi.
 
-Install matching updated Letee versions locally and on SSH hosts, install this
+Install matching updated mux15 versions locally and on SSH hosts, install this
 profile and the updated Neovim profile, then restart existing Neovims yourself.
 Start fresh Pi sandboxes so they receive workspace mount mappings. Only explicit
 workspace binds from the default mount, `--mount`, and repeated `--mount2` are
@@ -49,7 +49,7 @@ Use inline code or quotes for paths containing spaces. Fenced code, existing lin
 user messages, and tool output are unchanged. Extensionless names should include
 `./` or a directory. No filesystem scan runs while Pi renders replies.
 
-Links use `letee-open:///absolute/percent-encoded/path?line=N`. The URI carries
+Links use `mux15-open:///absolute/percent-encoded/path?line=N`. The URI carries
 only a host filename and optional line, never an editor or tmux target. The
 wrapper passes workspace mappings in `PI_FILE_LINK_MOUNTS`, base64-encoded UTF-8
 NUL-separated host/container pairs with a trailing NUL.
@@ -61,12 +61,12 @@ editor changes. Unit tests do not verify terminal mouse forwarding.
 ## Remote image paste
 
 Install this profile on the laptop and remote host, and deploy the matching
-Letee changes on both. The laptop needs Node.js 20 or newer and either
+mux15 changes on both. The laptop needs Node.js 20 or newer and either
 `wl-paste` for Wayland or `xclip` for X11. SSH must allow reverse Unix-socket
 forwarding. No Ghostty upgrade is required.
 
-Image paste is enabled by default in Letee. To disable it, add this before any
-table headers in the laptop's `~/.config/letee/config.toml`:
+Image paste is enabled by default in mux15. To disable it, add this before any
+table headers in the laptop's `~/.config/mux15/config.toml`:
 
 ```toml
 ssh_image_paste = false
@@ -75,7 +75,7 @@ ssh_image_paste = false
 An existing explicit `false` stays disabled after an upgrade. Remove that setting
 or change it to `true` to enable image paste.
 
-Start a fresh Letee cockpit yourself after deployment. Attach a remote session,
+Start a fresh mux15 cockpit yourself after deployment. Attach a remote session,
 then start Pi through `pi-unleashed-safely`. Existing shells discover the current
 session's clipboard directory when starting the sandbox.
 
@@ -85,10 +85,10 @@ image path at the cursor. Pi attaches the image when you submit the prompt.
 Ordinary terminal text paste is unchanged. The remote paste action also accepts
 clipboard text. Inline previews are not required.
 
-To save an image outside Pi or Docker, run this in the remote Letee Bash pane:
+To save an image outside Pi or Docker, run this in the remote mux15 Bash pane:
 
 ```sh
-image=$(letee paste-image) && file "$image"
+image=$(mux15 paste-image) && file "$image"
 ```
 
 The command prints the private saved image path and rejects text-only clipboards.
@@ -99,7 +99,7 @@ Host-side image files remain in `/tmp` until you or the system removes them.
 The managed package is a hardened, pinned copy of
 `@yukikisaku/pi-ssh-paste-image@0.1.1`, with attribution and tests under
 `.pi/packages/ssh-paste-image`. The original one-shot SSH wrapper is not used.
-Letee owns a dedicated SSH connection and local daemon for each attachment.
+mux15 owns a dedicated SSH connection and local daemon for each attachment.
 Discovery connections still reuse their existing masters.
 
 Each laptop, host, tmux server, and session gets a separate private rendezvous directory.

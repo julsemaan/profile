@@ -56,7 +56,7 @@ else
   test_fail ".pi/settings.json defaults to gpt-6-luna" "defaultModel is not gpt-6-luna"
 fi
 
-for pkg in "npm:pi-web-access" "npm:@earendil-works/pi-tui" "npm:pi-mcp-adapter" "npm:agent-status-pi@0.1.37" "npm:pi-claude-bridge" "./packages/ssh-paste-image" "npm:@tintinweb/pi-subagents@0.26.3" "https://github.com/DietrichGebert/ponytail@v4.7.0"; do
+for pkg in "npm:pi-web-access" "npm:@earendil-works/pi-tui" "npm:pi-mcp-adapter" "npm:mux15-pi@0.5.0" "npm:pi-claude-bridge" "./packages/ssh-paste-image" "npm:@tintinweb/pi-subagents@0.26.3" "https://github.com/DietrichGebert/ponytail@v4.7.0"; do
   if grep -qF "$pkg" "$settings_json"; then
     test_pass ".pi/settings.json contains $pkg"
   else
@@ -83,11 +83,11 @@ for agent in "$REPO_ROOT"/.pi/agents/*.md; do
         excluded[exclusions[i]] = 1
       }
     }
-    END { exit !(excluded["build-plan-mode"] && excluded["agent-status-pi"]) }
+    END { exit !(excluded["build-plan-mode"] && excluded["mux15-pi"]) }
   ' "$agent"; then
-    test_pass "${agent##*/} excludes build-plan-mode and agent-status-pi"
+    test_pass "${agent##*/} excludes build-plan-mode and mux15-pi"
   else
-    test_fail "${agent##*/} excludes build-plan-mode and agent-status-pi" "missing required extension exclusion"
+    test_fail "${agent##*/} excludes build-plan-mode and mux15-pi" "missing required extension exclusion"
   fi
 done
 

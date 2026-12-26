@@ -8,7 +8,7 @@ import unittest
 
 HELPER = Path(__file__).resolve().parents[1] / '.pi/skills/tmux-handoff/prepare-window.py'
 
-LETEE = r'''#!/usr/bin/env python3
+MUX15 = r'''#!/usr/bin/env python3
 import os
 from pathlib import Path
 import subprocess
@@ -28,11 +28,11 @@ if mode == 'incomplete' and (job / 'preflight.done').exists():
     (job / 'preflight.log').write_text('tnc 0\npuss 0\n')
 if mode == 'timeout' and (job / 'create.done').exists():
     (job / 'create.done').unlink()
-print('private-letee-output')
+print('private-mux15-output')
 if (job / 'create.done').exists():
-    if mode == 'letee-failed':
+    if mode == 'mux15-failed':
         sys.exit(9)
-    if mode == 'letee-timeout':
+    if mode == 'mux15-timeout':
         time.sleep(5)
 '''
 
@@ -76,7 +76,7 @@ class HandoffTest(unittest.TestCase):
             startup.write_text(STARTUP)
             socket = str(root / "host's socket")
             for name, script in {
-                'letee': LETEE,
+                'mux15': MUX15,
                 # Use a real interactive Bash with an isolated startup file.
                 'bash': '''#!/bin/sh
 if [ "$1" = -lic ]; then
@@ -128,8 +128,8 @@ exec /bin/bash "$@"
         for mode, message in [('ambiguous', 'missing or invalid pane result'),
                               ('tnc-failed', 'tnc exited with status 7'),
                               ('timeout', 'timed out waiting for shared host results'),
-                              ('letee-failed', 'letee exited with status 9'),
-                              ('letee-timeout', 'letee timed out')]:
+                              ('mux15-failed', 'mux15 exited with status 9'),
+                              ('mux15-timeout', 'mux15 timed out')]:
             with self.subTest(mode=mode):
                 result, _, calls = self.run_case(mode)
                 self.assertNotEqual(result.returncode, 0)

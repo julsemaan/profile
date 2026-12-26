@@ -52,7 +52,7 @@ function fileUri(reference: string, cwd: string, mounts: Mount[], code = false):
   }
   const path = host.split("/").map((part) => encodeURIComponent(part).replace(/[!'()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)).join("/");
-  return `letee-open://${path}${line ? `?line=${line}` : ""}`;
+  return `mux15-open://${path}${line ? `?line=${line}` : ""}`;
 }
 
 function prose(text: string, start: number, end: number, formatPath: FormatPath): string {
@@ -152,7 +152,7 @@ export function linkFiles(markdown: string, cwd: string, mounts: Mount[], hyperl
     let longest = 0;
     for (const run of reference.matchAll(/`+/g)) longest = Math.max(longest, run[0].length);
     const delimiter = "`".repeat(longest + 1);
-    // Pi's Markdown link resolver does not recognize letee-open:. Keep OSC 8 inside the code span.
+    // Pi's Markdown link resolver does not recognize mux15-open:. Keep OSC 8 inside the code span.
     return `${delimiter}${link}${delimiter}`;
   };
   let fence: string | undefined;

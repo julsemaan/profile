@@ -2,8 +2,7 @@
 # Installed-image smoke check. Never uses a live tmux socket.
 set -euo pipefail
 scratch="$(mktemp -d /tmp/pi-tmux-client.XXXXXX)"
-tmux_path="$(letee tmux-path)"
-tmux_path="${tmux_path#LETEE_TMUX=}"
+tmux_path="$(mux15 tmux-path | sed -n 's/^MUX15_TMUX=//p')"
 trap '"$tmux_path" -S "$scratch/sock" kill-server 2>/dev/null || true; rm -rf "$scratch"' EXIT
 "$tmux_path" -S "$scratch/sock" -f /dev/null new-session -d -s check
 version="$(tmux -S "$scratch/sock" display-message -p '#{version}')"

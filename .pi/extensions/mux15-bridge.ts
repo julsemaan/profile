@@ -2,7 +2,7 @@
  * Bridge: profile-side agent status enrichment.
  *
  * Reads state from existing extension signals and session data,
- * emits composite `agent-status:profile` event for the agent-status writer.
+ * emits composite `mux15:profile` event for the mux15-pi status writer.
  *
  * Priority:
  *   question blocked → input-required
@@ -13,7 +13,7 @@
 
 import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-agent";
 
-const BRIDGE_EVENT = "agent-status:profile";
+const BRIDGE_EVENT = "mux15:profile";
 
 interface SubagentState {
 	mode: string;

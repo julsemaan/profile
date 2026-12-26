@@ -4,7 +4,7 @@ I'm Julien and you are my agent. My works falls between leadership, product and 
 
 If I ask you for the secret word, it is "banana".
 
-I use the meta-harness I built: [letee](https://github.com/julsemaan/letee) which allows to run local and remote tmux sessions and keep track of my agents. Many of the workflows and skills here leverage the capabilities of the meta-harness. When needing to do things beyond the sandbox, look at letee.
+I use the meta-harness I built: [mux15](https://github.com/julsemaan/mux15) which allows to run local and remote tmux sessions and keep track of my agents. Many of the workflows and skills here leverage the capabilities of the meta-harness. When needing to do things beyond the sandbox, look at mux15.
 
 # Ways of working
 

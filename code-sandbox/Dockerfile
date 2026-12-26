@@ -95,13 +95,13 @@ install -m 0755 "${RG_DIR}/rg" /usr/local/bin/rg; \
 rm -rf "${RG_DIR}" \
 '
 
-# letee installs into ${XDG_DATA_HOME}/letee; keep it out of the ephemeral $HOME.
+# mux15 installs into ${XDG_DATA_HOME}/mux15; keep it out of the ephemeral $HOME.
 # Unpinned on purpose: each image build picks up the latest release.
-RUN curl -LsSf https://raw.githubusercontent.com/julsemaan/letee/main/install.sh \
-  | XDG_DATA_HOME=/opt LETEE_BIN_DIR=/usr/local/bin sh \
- && letee version \
- && tmux_path="$(letee tmux-path)" \
- && ln -sf "${tmux_path#LETEE_TMUX=}" /usr/local/bin/tmux \
+RUN curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh \
+  | XDG_DATA_HOME=/opt MUX15_BIN_DIR=/usr/local/bin sh \
+ && mux15 version \
+ && tmux_path="$(mux15 tmux-path | sed -n 's/^MUX15_TMUX=//p')" \
+ && ln -sf "$tmux_path" /usr/local/bin/tmux \
  && tmux -V
 
 COPY --from=buildkit /usr/bin/buildctl /usr/local/bin/buildctl

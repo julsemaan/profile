@@ -10,7 +10,7 @@ it("retains required extension exclusions for repository agents", () => {
  for (const agent of readdirSync(".pi/agents").filter(file => file.endsWith(".md"))) {
   const content = readFileSync(join(".pi/agents", agent), "utf8");
   const exclusions = content.match(/^exclude_extensions: (.+)$/m)![1].split(",").map(name => name.trim());
-  for (const extension of ["build-plan-mode", "agent-status-pi"]) {
+  for (const extension of ["build-plan-mode", "mux15-pi"]) {
    assert.ok(exclusions.includes(extension), `${agent} must exclude ${extension}`);
   }
  }

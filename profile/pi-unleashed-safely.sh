@@ -32,7 +32,7 @@ function phase {
 }
 
 # Extra npm packages to install into image.
-PI_NPM_INSTALL_PACKAGES=("pi-web-access" "@earendil-works/pi-tui" "pi-mcp-adapter" "agent-status-pi")
+PI_NPM_INSTALL_PACKAGES=("pi-web-access" "@earendil-works/pi-tui" "pi-mcp-adapter" "mux15-pi")
 
 function usage {
   cat <<'USAGE'
@@ -91,7 +91,7 @@ Environment:
   PI_STARTUP_BENCHMARK  Pi's full startup benchmark. Requires a TTY.
                         PI_TIMING=1 PI_STARTUP_BENCHMARK=1 ./pi-unleashed-safely.sh
   PI_UNLEASHED_TIMING   Print per-phase wrapper timings (ms) to stderr.
-  PI_PASTE_DIR          Letee image-paste rendezvous directory. Only its
+  PI_PASTE_DIR          mux15 image-paste rendezvous directory. Only its
                         private per-session directory is mounted, read-only.
                         Also resolved from the current tmux session environment.
   PI_BUILDKIT_APPARMOR_PROFILE
@@ -311,7 +311,7 @@ function ensure_host_dir {
 
 HOST_PI_HOME="$RESOLVED_HOME/.pi"
 HOST_PI_JITI_CACHE="$HOST_PI_HOME/cache/jiti"
-HOST_AGENT_STATUS="$RESOLVED_HOME/.local/state/agent-status"
+HOST_MUX15_AGENTS="$RESOLVED_HOME/.local/state/mux15/agents"
 HOST_UNSLOP_PROMPT="$HOST_PI_HOME/agent/UNSLOP.md"
 HOST_UNSLOP_EXTENSION="$HOST_PI_HOME/agent/always-on-unslop.ts"
 CONTAINER_HOME="$RESOLVED_HOME"
@@ -322,7 +322,7 @@ for required_file in "$HOST_UNSLOP_PROMPT" "$HOST_UNSLOP_EXTENSION"; do
     exit 1
   fi
 done
-CONTAINER_AGENT_STATUS="$CONTAINER_HOME/.local/state/agent-status"
+CONTAINER_MUX15_AGENTS="$CONTAINER_HOME/.local/state/mux15/agents"
 HOST_SSH_DIR="$RESOLVED_HOME/.ssh"
 HOST_SSH_KEY="${PI_SSH_KEY_PATH:-}"
 HOST_KNOWN_HOSTS="$HOST_SSH_DIR/known_hosts"
@@ -339,7 +339,7 @@ if [[ ${#PI_NPM_INSTALL_PACKAGES[@]} -gt 0 ]]; then
 fi
 ensure_host_dir "$HOST_PI_HOME"
 ensure_host_dir "$HOST_PI_JITI_CACHE"
-ensure_host_dir "$HOST_AGENT_STATUS"
+ensure_host_dir "$HOST_MUX15_AGENTS"
 ensure_host_dir "$HOST_CLAUDE_HOME"
 
 # Image/identity freshness cache: 24h gate on pull+build+identity regen.
@@ -778,13 +778,13 @@ fi
 
 if [[ -n "${PI_PASTE_DIR:-}" ]]; then
   PASTE_ROOT="${PI_PASTE_DIR%/*}"
-  if [[ ! "$PI_PASTE_DIR" =~ ^/.*/letee-paste-${RESOLVED_UID}/[0-9a-f]{32}$ ||
+  if [[ ! "$PI_PASTE_DIR" =~ ^/.*/mux15-paste-${RESOLVED_UID}/[0-9a-f]{32}$ ||
     "$PI_PASTE_DIR" == *,* || -L "$PASTE_ROOT" || -L "$PI_PASTE_DIR" ||
     ! -d "$PI_PASTE_DIR" ||
     "$(cd -- "$PI_PASTE_DIR" && pwd -P)" != "$PI_PASTE_DIR" ||
     "$(stat -c '%u %a' -- "$PASTE_ROOT")" != "$RESOLVED_UID 700" ||
     "$(stat -c '%u %a' -- "$PI_PASTE_DIR")" != "$RESOLVED_UID 700" ]]; then
-    echo "Error: PI_PASTE_DIR must be an owned, private Letee per-session directory." >&2
+    echo "Error: PI_PASTE_DIR must be an owned, private mux15 per-session directory." >&2
     exit 1
   fi
   CLIPBOARD_DOCKER_FLAGS+=(--mount "type=bind,src=$PI_PASTE_DIR,dst=$PI_PASTE_DIR,readonly")
@@ -874,7 +874,7 @@ docker run --rm $DOCKER_TTY_FLAGS \
   -v "$CACHE_GROUP:/etc/group:ro" \
   "${PI_HOME_DOCKER_FLAGS[@]}" \
   "${CLAUDE_DOCKER_FLAGS[@]}" \
-  -v "$HOST_AGENT_STATUS:$CONTAINER_AGENT_STATUS" \
+  -v "$HOST_MUX15_AGENTS:$CONTAINER_MUX15_AGENTS" \
   "${GO_DOCKER_FLAGS[@]}" \
   "${SSH_DOCKER_FLAGS[@]}" \
   "${NETWORK_DOCKER_FLAGS[@]}" \

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import bridge from "../agent-status-bridge.ts";
+import bridge from "../mux15-bridge.ts";
 import goal from "../goal.ts";
 
 function harness(entries: { type: string; customType: string; data: any }[] = []) {
@@ -32,7 +32,7 @@ function harness(entries: { type: string; customType: string; data: any }[] = []
 	goal(pi as any);
 	// Like the pinned writer, discard bridge events until the writer's own startup hook runs.
 	pi.on("session_start", () => { enabled = true; });
-	events.on("agent-status:profile", (data: any) => { if (enabled) latest = data; });
+	events.on("mux15:profile", (data: any) => { if (enabled) latest = data; });
 	return {
 		events, entries, followUps,
 		get latest() { return latest; },

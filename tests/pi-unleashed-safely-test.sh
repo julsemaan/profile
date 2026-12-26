@@ -515,7 +515,7 @@ unset test_wrapper
 # Remote paste mounts only its private rendezvous directory, even between reconnects.
 run_wrapper
 assert_not_match "remote paste is opt-in" "PI_PASTE_DIR|/run/pi-paste" "$(<"$docker_run_log")"
-paste_root="$tmp_dir/letee-paste-$(id -u)"
+paste_root="$tmp_dir/mux15-paste-$(id -u)"
 paste_dir="$paste_root/0123456789abcdef0123456789abcdef"
 mkdir -p "$paste_dir"
 chmod 700 "$paste_root" "$paste_dir"
