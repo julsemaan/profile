@@ -9,6 +9,24 @@ import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-age
 export const MAX_CONTEXT_WINDOW = 272_000;
 
 const STATE_TYPE = "context-window-cap";
+const USAGE = "Usage: /max-context [<tokens>|off|reset|help]";
+const format = (count: number) => count.toLocaleString("en-US");
+const DEFAULT_LIMIT = format(MAX_CONTEXT_WINDOW);
+const HELP = `${USAGE}
+
+No argument: show the configured cap, effective window, and model's native window.
+500k or 500000: set a 500,000-token cap. Use a positive whole number, optionally with k or K for thousands. Pi never exceeds the model's native window.
+off: remove the cap and use the model's native window.
+reset: restore the ${DEFAULT_LIMIT}-token default.
+
+The cap applies immediately and survives model switches, reloads, and resumes. New sessions and forks use the default. Above ${DEFAULT_LIMIT} tokens, long-context pricing can apply.`;
+const COMPLETIONS = [
+	{ value: "help", label: "help", description: "Show usage and examples" },
+	{ value: "reset", label: "reset", description: `Restore the ${DEFAULT_LIMIT}-token default` },
+	{ value: "off", label: "off", description: "Use the model's native window" },
+	{ value: "500k", label: "500k", description: "Example: set a 500,000-token cap" },
+];
+
 type ContextLimit = "default" | "off" | number;
 
 function isTokenCount(value: unknown): value is number {
@@ -40,8 +58,7 @@ export default function contextWindowCap(pi: ExtensionAPI) {
 	};
 
 	const describeLimit = (ctx: ExtensionContext) => {
-		const format = (count: number) => count.toLocaleString("en-US");
-		const configured = limit === "default" ? `${format(MAX_CONTEXT_WINDOW)} (default)` : limit === "off" ? "off" : format(limit);
+		const configured = limit === "default" ? `${DEFAULT_LIMIT} (default)` : limit === "off" ? "off" : format(limit);
 		const model = ctx.model;
 		if (!model) return `Configured: ${configured}; no model selected.`;
 		const nativeWindow = nativeWindows.get(model) ?? model.contextWindow;
@@ -71,13 +88,22 @@ export default function contextWindowCap(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("max-context", {
-		description: "Show or change this session's context cap",
+		description: "Show context limits or set a session cap: 500k, off, reset, help",
+		getArgumentCompletions: (prefix) => {
+			const query = prefix.trimStart().toLowerCase();
+			const matches = COMPLETIONS.filter(({ value }) => value.startsWith(query));
+			return matches.length ? matches : null;
+		},
 		handler: async (args, ctx) => {
 			const arg = args.trim().toLowerCase();
+			if (arg === "help" || arg === "--help") {
+				ctx.ui.notify(HELP, "info");
+				return;
+			}
 			if (arg) {
 				const next = parseLimit(arg);
 				if (next === undefined) {
-					ctx.ui.notify("Usage: /max-context [<tokens|500k|off|reset>]", "error");
+					ctx.ui.notify(`${USAGE}\nRun /max-context help for examples.`, "error");
 					return;
 				}
 				pi.appendEntry(STATE_TYPE, { sessionId: ctx.sessionManager.getSessionId(), limit: next });

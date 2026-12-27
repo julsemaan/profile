@@ -14,7 +14,10 @@ function setup(sessionId = "original", entries: Entry[] = [], initialModel: Mode
 		ui: { notify: (message: string, type: string) => notifications.push({ message, type }) },
 	};
 	const handlers = new Map<string, (event: { reason?: string }, context: typeof ctx) => void>();
-	const commands = new Map<string, { handler: (args: string, context: typeof ctx) => Promise<void> }>();
+	const commands = new Map<string, {
+		handler: (args: string, context: typeof ctx) => Promise<void>;
+		getArgumentCompletions: (prefix: string) => { value: string; label: string; description?: string }[] | null;
+	}>();
 	contextWindowCap({
 		on: handlers.set.bind(handlers),
 		registerCommand: commands.set.bind(commands),
@@ -24,6 +27,7 @@ function setup(sessionId = "original", entries: Entry[] = [], initialModel: Mode
 		ctx, entries, notifications,
 		emit: (name: string, reason?: string) => handlers.get(name)!({ reason }, ctx),
 		command: (args: string) => commands.get("max-context")!.handler(args, ctx),
+		complete: (prefix: string) => commands.get("max-context")!.getArgumentCompletions(prefix),
 	};
 }
 
@@ -62,6 +66,31 @@ describe("contextWindowCap extension", () => {
 		assert.equal(pi.entries.length, 0);
 	});
 
+	it("suggests actions and a numeric example, filtered by the typed prefix", () => {
+		const pi = setup();
+		const suggestions = pi.complete("")!;
+		assert.deepEqual(suggestions.map(({ value }) => value), ["help", "reset", "off", "500k"]);
+		assert.ok(suggestions.every(({ description }) => description));
+		assert.deepEqual(pi.complete("RE")?.map(({ value }) => value), ["reset"]);
+		assert.equal(pi.complete("123456"), null);
+	});
+
+	it("explains the syntax, default, native limit and pricing without changing the cap", async () => {
+		const pi = setup();
+		pi.emit("session_start");
+		await pi.command("600k");
+		for (const arg of ["help", "--help"]) {
+			await pi.command(arg);
+			const { message, type } = pi.notifications.at(-1)!;
+			assert.equal(type, "info");
+			for (const detail of ["Usage: /max-context", "500000", "500k", "native", "272,000", "pricing", "resume"]) {
+				assert.ok(message.includes(detail), `Help missing ${detail}`);
+			}
+			assert.equal(pi.ctx.model!.contextWindow, 600_000);
+			assert.equal(pi.entries.length, 1);
+		}
+	});
+
 	it("accepts raw counts and k or K, and can lift the cap or restore the default", async () => {
 		const pi = setup();
 		pi.emit("session_start");
@@ -81,7 +110,7 @@ describe("contextWindowCap extension", () => {
 		for (const args of ["0", "0k", "-1", "+1", "1.5k", "1e3", "500 k", "500k off", "status", "9007199254740992", "9007199254741k"]) {
 			await pi.command(args);
 			assert.equal(pi.notifications.at(-1)!.type, "error", args);
-			assert.match(pi.notifications.at(-1)!.message, /Usage: \/max-context/, args);
+			assert.match(pi.notifications.at(-1)!.message, /Usage: \/max-context.*\/max-context help/s, args);
 			assert.equal(pi.ctx.model!.contextWindow, 500_000, args);
 			assert.equal(pi.entries.length, 1, args);
 		}
