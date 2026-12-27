@@ -6,6 +6,10 @@ theme = Catppuccin Macchiato
 term = xterm-256color
 async-backend = epoll
 
+# Kinto sends these for physical Alt+Left/Right. Leave Ctrl+Home/End intact.
+keybind = ctrl+f15=csi:H
+keybind = ctrl+f16=csi:F
+
 keybind = ctrl+alt+left=csi:1;5D
 keybind = ctrl+alt+right=csi:1;5C
 keybind = alt+home=csi:1;5D
