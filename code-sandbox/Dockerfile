@@ -6,7 +6,6 @@ RUN apt-get update \
     ca-certificates \
     curl \
     clang-format \
-    gh \
     ncurses-term \
     python-is-python3 \
     python3 \
@@ -20,6 +19,37 @@ RUN apt-get update \
     xclip \
     xsel \
  && rm -rf /var/lib/apt/lists/*
+
+# Official release archives. SHA-256 pins match each release checksum manifest:
+# https://github.com/cli/cli/releases/tag/v2.107.0
+# https://github.com/avivsinai/bitbucket-cli/releases/tag/v0.42.8
+RUN /bin/bash -euo pipefail -c '\
+GH_VERSION="2.107.0"; BKT_VERSION="0.42.8"; \
+ARCH="$(dpkg --print-architecture)"; \
+case "$ARCH" in \
+  amd64) BKT_ARCH="x86_64"; \
+    GH_SHA256="3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270"; \
+    BKT_SHA256="0a13240a716e2ece10ffdbf842143fee2a7b9f978e7c8d4bb389e7e495b88361" ;; \
+  arm64) BKT_ARCH="arm64"; \
+    GH_SHA256="2aa49071b5cc4665ae6f3af7d513f874fa9a648daf0aa4107f0630444ffbca1f"; \
+    BKT_SHA256="49a5ff37bd486d9035d0027c5d2d98565c3b50b44500240b20b8a5a4e70aef8c" ;; \
+  *) echo "Unsupported architecture for gh/bkt: $ARCH" >&2; exit 1 ;; \
+esac; \
+mkdir -p /tmp/forge-cli; \
+curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${ARCH}.tar.gz" -o /tmp/forge-cli/gh.tar.gz; \
+curl -fsSL "https://github.com/avivsinai/bitbucket-cli/releases/download/v${BKT_VERSION}/bkt_${BKT_VERSION}_linux_${BKT_ARCH}.tar.gz" -o /tmp/forge-cli/bkt.tar.gz; \
+printf "%s  %s\n" "$GH_SHA256" /tmp/forge-cli/gh.tar.gz "$BKT_SHA256" /tmp/forge-cli/bkt.tar.gz | sha256sum -c -; \
+tar -C /tmp/forge-cli -xzf /tmp/forge-cli/gh.tar.gz "gh_${GH_VERSION}_linux_${ARCH}/bin/gh"; \
+tar -C /tmp/forge-cli -xzf /tmp/forge-cli/bkt.tar.gz bkt; \
+install -m 0755 "/tmp/forge-cli/gh_${GH_VERSION}_linux_${ARCH}/bin/gh" /usr/local/bin/gh; \
+install -m 0755 /tmp/forge-cli/bkt /usr/local/bin/bkt; \
+gh --version; bkt --version; \
+gh pr create --help | grep -- --head >/dev/null; \
+gh api --help | grep -- --paginate >/dev/null; \
+bkt pr list --help | grep -- --limit >/dev/null; \
+bkt pr comment --help | grep -- --parent >/dev/null; \
+rm -rf /tmp/forge-cli \
+'
 
 RUN python3 -m venv /opt/platformio \
  && /opt/platformio/bin/pip install --no-cache-dir platformio \

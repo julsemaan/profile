@@ -16,13 +16,13 @@ Open the current branch as one GitHub pull request.
 
 Always print pull request links as full URLs, never as bare numbers like `PR #123`.
 
-Use only local Git commands and the GitHub MCP tools. Do not use `gh`, Bitbucket MCP, or any other forge. Keep preflight and all MCP reads read-only. Do not push, create, or otherwise mutate remote state until all preflight, duplicate-detection, issue-matching, and content-generation checks pass.
+Use local Git commands and `gh` directly through `bash`. Do not use forge MCP, an adapter, or another forge. Require `gh` before starting. If missing or too old for the commands below, stop and ask for a Pi sandbox rebuild after the updated base image publishes. Never fall back to MCP. Keep preflight and forge reads read-only. Do not push, create, or otherwise mutate remote state until all preflight, duplicate-detection, issue-matching, and content-generation checks pass.
 
 ## Preflight
 
 Run these checks before issue matching:
 
-1. Commit and push changes before proceeding if necessary.
+1. Commit changes if necessary. Do not push until the duplicate check and content preview succeed.
 2. Require a named branch from `git branch --show-current`.
 3. Select the push remote from the current branch's upstream when available; otherwise use `origin`. Fail if that remote does not exist.
 4. Read both fetch and push URLs. Accept only standard GitHub.com URLs whose host is exactly `github.com`, including HTTPS and SSH forms such as:
@@ -38,16 +38,12 @@ Run these checks before issue matching:
 
 After `owner`, `repo`, `base`, and `head` are known, check for an existing open pull request before continuing:
 
-```text
-github_list_pull_requests({
-  owner,
-  repo,
-  state: "open",
-  head: "<owner>:<head>",
-  perPage: 100,
-  fields: ["number", "title", "html_url", "draft", "head", "base"]
-})
+```bash
+gh api --method GET "repos/$owner/$repo/pulls" \
+  -f state=open -f head="$owner:$head" -f per_page=100 --paginate
 ```
+
+Read every returned page and locally require exact `head.ref == head` and `head.repo.full_name == owner/repo`. Do not use a limited `gh pr list` or a search result as proof of absence. A nonzero exit, invalid JSON, or incomplete lookup is an error, never zero matches. Stop and report it before pushing or creating.
 
 If any matching pull request exists, print its URL (and number/title when available) and stop. Do not search issues, push, or create another pull request.
 
@@ -61,10 +57,10 @@ git diff --stat <base-ref>...HEAD
 git diff --name-status <base-ref>...HEAD
 ```
 
-Use branch name, commit subjects, diff summary, and changed paths as matching evidence. Never paste secrets or an entire sensitive diff into an MCP query.
+Use branch name, commit subjects, diff summary, and changed paths as matching evidence. Never paste secrets or an entire sensitive diff into a forge query.
 
-1. Extract explicit references from the branch name and commit subjects first. Recognize `#123`, `OWNER/REPO#123`, and GitHub issue URLs. Only use a reference for this repository. Validate candidates with `github_issue_read` (`method: "get"`). Prefer one explicit open issue.
-2. If no explicit issue is a strong match, search open issues with `github_search_issues`, scoped to `repo:OWNER/REPO is:open`, using one or more concise terms from the branch, commit subjects, and change summary. Request only small fields such as `number`, `title`, `body`, `state`, and `html_url`.
+1. Extract explicit references from the branch name and commit subjects first. Recognize `#123`, `OWNER/REPO#123`, and GitHub issue URLs. Only use a reference for this repository. Validate candidates with `gh api "repos/$owner/$repo/issues/$number"`. Exclude records with a `pull_request` field. Prefer one explicit open issue.
+2. If no explicit issue is a strong match, search with `gh issue list --repo "$owner/$repo" --state open --search "$terms" --json number,title,body,state,url`, using concise terms from the branch, commit subjects, and change summary. This command is limited by default, so do not infer uniqueness from truncated results. Increase `--limit` or use a paginated issue API lookup when needed to assess competing candidates. A failed lookup is an error, not no match.
 3. Select one issue only when evidence is strong: the issue clearly describes the change and no competing result is similarly plausible. Do not link an issue merely because a keyword matches.
 4. If multiple issues are plausibly strong, use the `question` tool to ask the user which issue to link, with an option to link none. Continue only after the user chooses. If there is no strong match, omit issue linkage.
 
@@ -76,6 +72,7 @@ Generate a concise title describing the primary change following the Conventiona
 - `## Summary` with up to three accurate bullets that describe the changes
 - `## Impact` with bullet points if necessary that describes the impact, if any, of the changes in the PR
 - the single `Fixes #<number>` line only when an issue was selected
+- `Written by Julien's agent`
 
 Show this complete preview, then proceed directly to creation:
 
@@ -107,19 +104,14 @@ After the preview:
    ```
 
    If push fails, report the exact error and stop. Do not call the create tool or retry.
-2. Recheck for an existing open pull request with `github_list_pull_requests` using the same owner, repository, and head filters. If one now exists, report its URL and stop without creating a duplicate.
-3. Call `github_create_pull_request` with:
+2. Repeat the complete paginated duplicate lookup above with the same exact source repository and branch filters. If one now exists, report its URL and stop. On lookup failure or incomplete results, stop without creating.
+3. Create once, supplying every repository and branch explicitly to prevent implicit pushing or forking:
 
-   ```text
-   {
-     owner,
-     repo,
-     base,
-     head,
-     title,
-     body,
-     draft: true|false
-   }
+   ```bash
+   gh pr create --repo "$owner/$repo" --base "$base" --head "$head" \
+     --title "$title" --body-file "$body_file"
    ```
 
-Report the created pull request URL, title, base/head, ready/draft state, and linked issue (or `none`). Report exact failure text if the MCP create call fails.
+   Add `--draft` only in draft mode. Write the exact previewed body to `body_file`, preserving line breaks. Do not use interactive creation, `--fill`, or an implicit push. If creation fails or its outcome is uncertain, report the error and stop without retrying.
+
+Report the created pull request URL, title, base/head, ready/draft state, and linked issue (or `none`). Report exact failure text if creation fails. Claim success only with a confirmed created PR URL.

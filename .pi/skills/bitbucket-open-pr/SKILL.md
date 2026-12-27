@@ -15,7 +15,7 @@ Open the current branch as one Bitbucket pull request.
 
 Always print pull request links as full URLs, never as bare numbers like `PR #123`.
 
-Use only local Git commands and the Bitbucket MCP tools. Do not use `gh`, GitHub MCP, or any other forge. Keep preflight and all MCP reads read-only. Do not push, create, or otherwise mutate remote state until all checks pass. There is no preview or confirmation step. Push and create happen immediately after preflight.
+Use local Git commands and avivsinai/bitbucket-cli's `bkt` directly through `bash`. Do not use forge MCP, an adapter, `gh`, or another forge. Require `bkt` before starting. If missing or incompatible, stop and ask for a Pi sandbox rebuild after the updated base image publishes. Never fall back to MCP. Use the wrapper-provided authentication environment, never print credentials or run interactive login. Keep preflight and forge reads read-only. Do not push, create, or otherwise mutate remote state until all checks pass. There is no preview or confirmation step. Push and create happen immediately after preflight.
 
 ## Preflight
 
@@ -40,9 +40,13 @@ Run these checks before duplicate detection:
 
 ## Prevent duplicate PRs
 
-After `workspace`, `repo`, `base`, and `head` are known, use server `bitbucket` v2 `discover` with `{query: "listBitbucketRepoPullRequests"}`. Inspect its returned input schema, then call `executeRead` with `name` and schema-derived `inputs`. Use optional wrapper fields such as `cloudId` only as required by returned schemas. Never guess operation parameter names.
+After `workspace`, `repo`, `base`, and `head` are known, list all open PRs for the explicit repository:
 
-List open PRs for the exact repository and source branch. Use schema-supported filters or filter returned records locally, following pagination until the lookup is complete. Stop on discovery, schema, or read failure and report the exact error. An unavailable operation is a blocker, not an empty result. Do not use `?tools=all` as a workaround. This pre-push duplicate check must succeed; never treat a failed request as no matches.
+```bash
+bkt pr list --workspace "$workspace" --repo "$repo" --limit 0 --state OPEN --json
+```
+
+`--limit 0` requests every page. Validate the JSON wrapper's `workspace` and `repo`, then inspect every entry in its `pull_requests` array. Filter the Cloud records locally by exact `source.branch.name == head` and `source.repository.full_name == workspace/repo`, checking destination repository identity too. Do not match a fork's same-named branch. Require successful exit, valid complete JSON, and known source repository identity before concluding no matches. Stop on any lookup failure or incomplete result and report the exact error. An unavailable command is a blocker, not an empty result. This pre-push duplicate check must succeed; never treat a failed request as no matches.
 
 If any matching pull request exists, print its URL (and title when available) and stop. Continue toward push only after a successful duplicate check. Do not push or create another pull request.
 
@@ -62,6 +66,7 @@ Use commit subjects, diff summary, and changed paths to generate:
 - A Markdown description containing:
   - `## Summary` with up to three accurate bullets that describe the changes
   - `## Impact` with bullet points if necessary that describes the impact, if any, of the changes in the PR
+  - `Written by Julien's agent`
 
 The key in the title is the only Jira linkage. Bitbucket builds the issue link from it, so do not search for issues or add links and references to the description.
 
@@ -76,9 +81,17 @@ There is no preview, confirmation, or `question` call. Proceed directly:
    ```
 
    If push fails, report the exact error and stop. Do not call the create tool or retry.
-2. Repeat the same schema-verified duplicate lookup after pushing. If a match exists, report its URL and stop. On any lookup failure, report the exact error and stop. Create only after a successful, complete post-push duplicate check.
-3. Discover `createBitbucketRepoPullRequest` and inspect its returned input schema. Use `executeWrite` with the discovered `name` and schema-derived `inputs` for the exact workspace/repository, generated title and description, source `head`, and target `base`. Stop if the schema cannot express these requirements. Do not retry a failed or uncertain create.
+2. Repeat the same complete CLI duplicate lookup after pushing. If a match exists, report its URL and stop. On any lookup failure, report the exact error and stop. Create only after a successful, complete post-push duplicate check.
+3. Create exactly once with explicit repository and branch targeting:
+
+   ```bash
+   bkt pr create --workspace "$workspace" --repo "$repo" \
+     --source "$head" --target "$base" --title "$title" \
+     --description "$body" --json
+   ```
+
+   Preserve the exact generated description and line breaks in the quoted argument. Do not retry a failed or uncertain create. Report success only when the returned record confirms the PR and URL.
 
 ## Report result
 
-Print the created pull request URL, title, workspace/repository, source branch, target branch, and the Jira key or `none`. Report exact Bitbucket MCP or Git error text on failure.
+Print the created pull request URL, title, workspace/repository, source branch, target branch, and the Jira key or `none`. Report exact CLI or Git error text on failure, without credentials.
