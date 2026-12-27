@@ -399,7 +399,9 @@ ensure_host_dir "$CACHE_DIR"
 # Ownership preflight: detect and repair existing root-owned state
 # in host ~/.pi before container starts.
 if [[ -d "$HOST_PI_HOME" ]]; then
-  BROKEN_FILES=$(find "$HOST_PI_HOME" -not -user "$RESOLVED_UID" -print -quit 2>/dev/null || true)
+  # Positive uid tests only: find still evaluates predicates when stat fails,
+  # so `-not -user` would report files that vanish mid-scan as misowned.
+  BROKEN_FILES=$(find "$HOST_PI_HOME" \( -uid "-$RESOLVED_UID" -o -uid "+$RESOLVED_UID" \) -print -quit 2>/dev/null || true)
   if [[ -n "$BROKEN_FILES" ]]; then
     if [[ $EUID -eq 0 ]]; then
       echo "Fixing ownership of $HOST_PI_HOME (running as root)..."

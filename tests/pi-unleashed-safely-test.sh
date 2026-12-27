@@ -714,4 +714,18 @@ else
   test_pass "symlink paste mount is rejected"
 fi
 
+# --- Ownership preflight ignores entries whose owner cannot be read ---
+mkdir -p "$home/.pi/unsearchable"
+touch "$home/.pi/unsearchable/f"
+chmod 644 "$home/.pi/unsearchable"
+preflight_status=0
+run_wrapper >/dev/null 2>&1 || preflight_status=$?
+chmod 755 "$home/.pi/unsearchable"
+rm -rf "$home/.pi/unsearchable"
+if [[ $preflight_status -eq 0 ]]; then
+  test_pass "ownership preflight ignores entries it cannot stat"
+else
+  test_fail "ownership preflight ignores entries it cannot stat" "wrapper exited $preflight_status"
+fi
+
 test_summary
