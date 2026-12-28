@@ -24,7 +24,7 @@ Main session may:
 - print final operator report
 
 Main session must not:
-- make forge calls through `gh`, `bkt`, APIs, or MCP for PR fetch, diff, comments, or replies outside the step 0 resolution
+- make forge calls through `gh`, `bkt`, APIs, or MCP for PR fetch, diff, comments, replies, or thread resolution outside the step 0 PR lookup
 - improvise fallback workflows if subagents fail
 - create empty commits
 - create resumable state
@@ -68,7 +68,7 @@ Call:
 ```text
 Agent({
   subagent_type: "pr-feedback-analyzer",
-  prompt: "Analyze PR URL: <resolved PR URL from step 0>. Parse and fetch PR state. Return pullRequest, ciStatus, reviewerSummaryStatus, reviewerSummaryAt, and actionableItems with exact reply-routing metadata for every actionable item.",
+  prompt: "Analyze PR URL: <resolved PR URL from step 0>. Parse and fetch PR state. Return pullRequest, ciStatus, reviewerSummaryStatus, reviewerSummaryAt, and actionableItems with exact reply and resolution routing for every actionable item.",
   description: "Analyze PR feedback",
   run_in_background: false
 })
@@ -134,7 +134,10 @@ The worker must:
 - execute the smallest valid action for the item
 - post the exact PR reply for the item
 - commit only if a real diff exists
-- return reply target, reply posted status, reply status, commit SHA, files changed, and validation
+- return reply target, reply posted status, reply status, confirmed reply ID for thread replies, commit SHA, files changed, and validation
+- never resolve a thread in this step
+
+Keep each result and its original reviewer recommendation in memory for the resolution step.
 
 If the worker fails for one item:
 - record item failure
@@ -142,23 +145,28 @@ If the worker fails for one item:
 
 ### 5. Push once
 
-After all items:
+After all items, skip the push if no real item commits were created. Otherwise, verify the current branch and the single URL from `git remote get-url --push --all origin` match the analyzer's `headBranch` and `headRepository` on the PR's forge. Verify which item commits are ancestors of `HEAD` before pushing. If the destination cannot be verified, report why and do not push to it.
 
 ```bash
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 git log --oneline @{upstream}..HEAD 2>/dev/null || git log --oneline origin/HEAD..HEAD 2>/dev/null || true
-git push --set-upstream origin "$BRANCH"
+git push --set-upstream origin "refs/heads/$BRANCH:refs/heads/$BRANCH"
 ```
 
-`--set-upstream` creates the tracking ref if missing and updates it if present, so branches created in worktrees without an upstream push cleanly.
+Push once only. A nonzero or unconfirmed result is not a successful push. Report the exact failure and do not retry or create synthetic commits.
 
-Rules:
-- push once only
-- if push fails, report the exact failure
-- do not retry
-- do not create synthetic commits
+### 6. Resolve addressed threads
 
-### 6. Final report
+After the push decision, use the existing worker in `Mode: resolve-only`. Eligibility requires a confirmed reply and a successful item result matching the original decision:
+- A `fix` requires passing validation, a real commit, and a successful push that included that commit on the PR head.
+- A `reply` must be fully answered with `Disposition: addressed`; no push is required, even if a push for other items failed.
+- Clarifications, declines, blocked or failed items, items needing author action, and failed or unconfirmed replies are ineligible.
+
+Only GitHub `review-comment` and Bitbucket Cloud comment threads support resolution. Group by GraphQL `threadId` on GitHub and `rootCommentId` on Bitbucket, never by reply ID. If several items target the same thread, resolve it once only if all those items are eligible.
+
+Invoke `pr-feedback-worker` for the last item in each eligible thread, with `Mode: resolve-only` on its own line before any item data. Send the actual PR metadata, item and exact routing, original reviewer recommendation, original worker result, and push result. Include the other confirmed reply IDs for that thread and explicitly confirm that each applicable commit was included in the push. Leave the thread open if the fresh read finds new unanswered feedback. If the call returns no usable result and a write might have occurred, report `unknown`. Continue with other threads on resolution failure. Only the worker reads or writes forge state in this step.
+
+### 7. Final report
 
 Print a compact operator rollup with:
 - `PR URL`
@@ -182,8 +190,9 @@ Print a compact operator rollup with:
   - `Reply Posted`
   - `Reply Target`
   - `Commit`
+  - `Resolved`: `yes` for confirmed resolution or already resolved, `no` when left open, `n/a` for unsupported artifacts, `failed` or `unknown` for a failed or unconfirmed resolution attempt
 
-Keep the report compact. Include exact failure text only for failed items or failed push.
+Copy a shared thread's resolution result to its item rows. Keep resolution errors separate from reply, commit, and push outcomes, and include their exact failure text in the failure list.
 
 ## Required policy
 
@@ -218,6 +227,8 @@ Before printing the final report, verify:
 - every successful item reports a reply target and reply status
 - every `fix` item reports validation text
 - push executed at most once
+- every row reports `Resolved`, with `yes` only after worker confirmation for an eligible thread
+- no fix was sent for resolution without passing validation, a confirmed reply, and confirmation its commit reached the PR head
 
 If any of those checks fail, mark the affected item or push step as failed in the report.
 
@@ -227,7 +238,8 @@ If any of those checks fail, mark the affected item or push step as failed in th
 - Unsupported forge means fail fast
 - Analyzer failure means fail fast
 - Per-item reviewer or worker failure means continue and report the exact failure
-- Push failure means report the exact failure and do not retry
+- Push failure means report the exact failure, do not retry, and do not resolve affected fix threads
+- Resolution failure or uncertainty means report the exact error, do not retry the write, and continue resolving other eligible threads
 - Never silently skip reply posting
 - Never silently downgrade a failed fix to reply-only
 - Never invent a forge MCP fallback, including inside workers
@@ -258,9 +270,9 @@ Blocked Items Needing Human Action:
 Commit SHAs:
 - ...
 
-| Key | Decision | Disposition | Files Changed | Reply Posted | Reply Target | Commit |
-| --- | --- | --- | --- | --- | --- | --- |
-| ... | ... | ... | ... | ... | ... | ... |
+| Key | Decision | Disposition | Files Changed | Reply Posted | Reply Target | Commit | Resolved |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ... | ... | ... | ... | ... | ... | ... | ... |
 
 Failures:
 - <only when present>
@@ -282,17 +294,18 @@ When constructing subagent task strings, insert the actual serialized PR metadat
 
 ## TODO discipline
 
-Track orchestration progress with `todo` while running this command. Keep one item for analyze, one for per-item processing, and one for final push/report. Ensure todos are completed before exit.
+Track orchestration progress with `todo` while running this command. Keep one item for analyze, one for per-item processing, and one for final push, resolution and report. Ensure todos are completed before exit.
 
 ## Git safety
 
-Never run `git add *`. If the worker created commits, assume the worker staged only intended files. Main session only inspects commit state and runs the single final `git push --set-upstream origin "$(git rev-parse --abbrev-ref HEAD)"` when needed.
+Never run `git add *`. If the worker created commits, assume the worker staged only intended files. Main session only inspects commit state and runs the single push from step 5 when needed.
 
 ## Success definition
 
 Success means:
 - analyzer returned valid actionable items
 - every actionable item was reviewed
-- every actionable item got a PR reply attempt
-- any real commits were pushed once
-- the final report shows reply outcomes and commit outcomes
+- every actionable item received a confirmed signed reply
+- any real commits were pushed once to the PR head
+- eligible threads were confirmed resolved, or left open if new feedback arrived
+- the final report shows reply, commit, push, and resolution outcomes

@@ -75,6 +75,35 @@ it("keeps CLI feedback routing and complete-lookup safety instructions", () => {
  assert.match(feedback, /forge.*outside.*step 0/i);
 });
 
+it("resolves only fully addressed PR threads with confirmed replies", () => {
+ const analyzer = readFileSync(".pi/agents/pr-feedback-analyzer.md", "utf8");
+ const reviewer = readFileSync(".pi/agents/pr-feedback-reviewer.md", "utf8");
+ const worker = readFileSync(".pi/agents/pr-feedback-worker.md", "utf8");
+ const feedback = readFileSync(".pi/skills/pr-feedback/SKILL.md", "utf8");
+ const openCode = JSON.parse(readFileSync(".opencode/opencode.json", "utf8")).command["pr-feedback"].template;
+ for (const content of [worker, openCode]) {
+  assert.match(content, /resolveReviewThread[^\n]*\$threadId/);
+  assert.ok(content.includes('bkt pr comments resolve "$prId" "$rootCommentId"'));
+ }
+ assert.match(analyzer, /`rootCommentId`.*top-level.*ancestry/);
+ assert.match(analyzer, /Exclude already-resolved threads/);
+ assert.match(reviewer, /`Disposition: addressed`.*fully answers/);
+ assert.match(worker, /must not edit files, create commits, push, or post another reply/);
+ assert.match(worker, /expected thread ID and `isResolved: true`/);
+ assert.match(worker, /already-resolved verified thread.*no-op/);
+ assert.match(worker, /compare the live comment IDs and revisions with `routing.threadRevisions`/);
+ assert.match(worker, /Attempt the resolution write at most once/);
+ assert.match(feedback, /### 5\. Push once[\s\S]*### 6\. Resolve addressed threads[\s\S]*`Mode: resolve-only`/);
+ for (const content of [feedback, openCode]) {
+  assert.match(content, /confirmed reply/);
+  assert.match(content, /fix.*successful push/);
+  assert.match(content, /fully answered.*no push/i);
+  assert.match(content, /clarifications, declines, blocked or failed items/i);
+  assert.match(content, /new unanswered feedback/);
+  assert.match(content, /Resolved.*yes.*no.*n\/a.*failed.*unknown/);
+ }
+});
+
 it("advertises live native Agent routing with explicit thinking and project precedence without tool interception", async () => {
  const root = mkdtempSync(join(tmpdir(), "subagent-profiles-"));
  const previous = process.env.PI_CODING_AGENT_DIR;

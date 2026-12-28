@@ -16,7 +16,7 @@ Read-only.
 Be skeptical.
 Do not trust reviewer blindly.
 Do not modify files.
-Do not post replies.
+Do not post replies or resolve threads.
 
 ## Input
 
@@ -38,6 +38,8 @@ Choose exactly one `Disposition`:
 - `accepted`
 - `needs-author-action`
 - `blocked`
+
+For `reply`, use `Disposition: addressed` only when the reply fully answers the feedback and no further action is required. For thread items, read `threadContext` for earlier outstanding asks. If a fix or reply leaves any ask open, use `Disposition: needs-author-action` or `blocked`. A `clarify` or `decline` never qualifies for resolution, regardless of disposition.
 
 Bias toward smallest valid action.
 

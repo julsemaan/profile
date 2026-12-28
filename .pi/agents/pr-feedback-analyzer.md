@@ -1,6 +1,6 @@
 ---
 name: pr-feedback-analyzer
-description: Fetch pull-request state, actionable feedback, CI, and exact reply-routing metadata. Read-only.
+description: Fetch pull-request state, actionable feedback, CI, and exact thread routing. Read-only.
 profile_model: custom/large
 prompt_mode: append
 exclude_extensions: build-plan-mode, mux15-pi
@@ -44,6 +44,7 @@ Return JSON only. Top-level fields required:
 - `author`
 - `baseBranch`
 - `headBranch`
+- `headRepository` (source repository full name, including owner or workspace)
 - `baseSha`
 - `headSha`
 - `mergeability` when available
@@ -79,10 +80,12 @@ Return JSON only. Top-level fields required:
 - `forge`
 - `routing`
 - `inlineAnchor`
+- `threadContext` for resolvable threads: ordered comment bodies and authors with numeric IDs and timestamps. Preserve earlier requests and subsequent answers so the reviewer can see what remains open. A reply from the agent is context, not a new ask.
 
-`routing` must include exact metadata needed by worker to reply:
-- GitHub: owner, repo, pullNumber, `commentId` set to the latest numeric discussion ID, `rootCommentId` set to the original top-level numeric REST review-comment ID, and `threadId` set to the separate GraphQL `PRRT_...` ID for reporting. REST replies require `rootCommentId`, never a reply's ID or GraphQL ID. Set `fallbackToPrComment: false` for every `review-comment`, including when the root cannot be established. Missing inline routing must fail rather than become a general comment. Review bodies and PR comments use PR-level replies, with `rootCommentId: null` and `fallbackToPrComment: true`. Never use a review ID as a comment ID.
-- Bitbucket: workspaceId, repoId, prId, parentCommentId when applicable, plus inline path and line anchors. Preserve returned identifier types and parent/thread relationships. Include `workspace` and `repo` slugs from the validated URL for explicit CLI targeting, retaining UUIDs separately if supplied. The worker uses `parentCommentId` for `--parent`, never inline-coordinate flags on the same reply.
+`routing` must include exact metadata needed by the worker to reply and, for supported threads, resolve:
+- GitHub: owner, repo, pullNumber, `commentId` set to the latest numeric discussion ID, `rootCommentId` set to the original top-level numeric REST review-comment ID, and `threadId` set to the separate GraphQL `PRRT_...` ID used for resolution. Preserve `isResolved` and `isOutdated` from GraphQL. REST replies require `rootCommentId`, never a reply's ID or GraphQL ID. Set `fallbackToPrComment: false` for every `review-comment`, including when the root cannot be established. Missing inline routing must fail rather than become a general comment. Review bodies and PR comments use PR-level replies, with `rootCommentId: null` and `fallbackToPrComment: true`. Never use a review ID as a comment ID.
+- Bitbucket: workspaceId, repoId, prId, parentCommentId when applicable, plus inline path and line anchors. Include `workspace` and `repo` slugs from the validated URL for explicit CLI targeting, retaining UUIDs separately if supplied. Keep `parentCommentId` as the exact `--parent` reply target. Set `rootCommentId` separately to the verified top-level comment ID by following the complete parent ancestry. Do not guess a root if ancestry is incomplete or inconsistent. Read resolution state from the root's `resolution` and preserve it as `isResolved`. Deleted roots cannot be resolved.
+- For resolvable threads, include `threadRevisions` with the numeric ID and last update time of every non-deleted comment from the complete thread read. Use GitHub GraphQL `updatedAt` and Bitbucket `updated_on`, falling back to creation time. This lets the worker distinguish the comments already reviewed from new or edited feedback.
 
 `inlineAnchor` should preserve any available path/line/side/start-line anchors needed to attach reply in same location.
 
@@ -95,10 +98,10 @@ Include feedback items that reasonably expect answer or action:
 
 Exclude when clearly non-actionable:
 - system status messages
-- resolved/obsolete comments when source marks them resolved and body has no remaining ask
+- obsolete comments with no remaining ask
 - pure approval with no actionable ask
 
-When in doubt, keep item if human likely expects response.
+Exclude already-resolved threads, including replies beneath a resolved Bitbucket root, even if the original comment contains a request. When in doubt about other feedback, keep the item if a human likely expects a response.
 
 ## Reviewer summary detection
 
@@ -114,7 +117,7 @@ Use `gh api --method GET "repos/$owner/$repo/pulls/$pullNumber"` for PR metadata
 - `repos/OWNER/REPO/issues/PR/comments` for general PR comments
 - `repos/OWNER/REPO/commits/HEAD_SHA/check-runs` and `repos/OWNER/REPO/commits/HEAD_SHA/statuses` for checks/statuses
 
-Use read-only `gh api graphql` queries for `reviewThreads`, including `isResolved`, `isOutdated`, thread `id`, and comments with `databaseId`, `url`, `replyTo`, body, author, and timestamps. Use this two-level cursor algorithm:
+Use read-only `gh api graphql` queries for `reviewThreads`, including `isResolved`, `isOutdated`, thread `id`, and comments with `url`, `replyTo { url }`, body, author, and timestamps. Use the comment URL's numeric `#discussion_r<digits>` anchor when `databaseId` is unavailable. Use this two-level cursor algorithm:
 1. Initialize the outer cursor to null. Query `reviewThreads(first:100, after:$cursor)` with nodes and `pageInfo { hasNextPage endCursor }`.
 2. For every returned thread ID, initialize a separate comment cursor to null. Query `node(id:$threadId) { ... on PullRequestReviewThread { comments(first:100, after:$commentCursor) { nodes { ... } pageInfo { hasNextPage endCursor } } } }`. Append that page's comments. While its `hasNextPage` is true, set only this thread's `$commentCursor` to that connection's `endCursor` and repeat. Reset it for the next thread.
 3. After draining every thread's comments on the current outer page, append the threads. If the outer `hasNextPage` is true, set `$cursor` to the outer `endCursor` and repeat step 1. Otherwise stop.
@@ -131,7 +134,7 @@ Use only head-SHA checks/statuses for CI. Read all pages, reduce repeated status
 Pass `--workspace "$workspace" --repo "$repo"` on each repository command:
 - `bkt pr view "$pullNumber" --json` for PR state
 - `bkt pr diff "$pullNumber"` for diff context
-- `bkt pr comments "$pullNumber" --json` for all comments
+- `bkt pr comments "$pullNumber" --details --json` for all comments, parent IDs, and root resolution state
 - `bkt pr comments view "$pullNumber" "$commentId" --json` for exact thread ancestry and inline anchors
 - `bkt pr checks "$pullNumber" --json` for PR head-commit build statuses
 
@@ -147,7 +150,7 @@ Preserve exact PR, repository, workspace, parent comment, thread identifiers, an
 - Prefer latest edited timestamp for stable key revision component
 - If one review body contains several distinct asks, split only when separation is obvious; otherwise keep as one item
 - Sort actionable items oldest first unless source ordering already encodes thread flow better
-- Emit one item per GitHub `threadId`: use the latest unresolved comment body and timestamps in that thread, with its latest numeric discussion ID as `commentId` and original root ID separately as `routing.rootCommentId`
+- Emit one item per GitHub `threadId`: use the latest feedback body and timestamps in that thread, with its numeric discussion ID as `commentId` and original root ID separately as `routing.rootCommentId`. Preserve earlier asks in `threadContext`, even when the last comment does not repeat them.
 
 ## Failure
 
@@ -173,7 +176,7 @@ On CLI/API failure, return exact failure details without secrets. No retry. No f
       "threadId": "PRRT_abc123",
       "parentId": null,
       "forge": "github",
-      "routing": {"owner": "o", "repo": "r", "pullNumber": 12, "commentId": "123", "rootCommentId": "100", "threadId": "PRRT_abc123", "fallbackToPrComment": false},
+      "routing": {"owner": "o", "repo": "r", "pullNumber": 12, "commentId": "123", "rootCommentId": "100", "threadId": "PRRT_abc123", "isResolved": false, "isOutdated": false, "threadRevisions": [{"id": "100", "updatedAt": "2026-01-01T00:00:00Z"}, {"id": "123", "updatedAt": "2026-01-01T00:00:00Z"}], "fallbackToPrComment": false},
       "inlineAnchor": {"path": "src/x.ts", "line": 10}
     }
   ]
