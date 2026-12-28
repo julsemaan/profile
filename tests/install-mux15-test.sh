@@ -21,7 +21,7 @@ if [ -f "$HOME/fail-download" ]; then
 fi
 cat <<'INSTALLER'
 set -eu
-[ "$#" -eq 0 ] || exit 1
+[ "$#" -eq 2 ] && [ "$1" = --branch ] && [ "$2" = main ] || exit 1
 printf 'mux15 installer progress\n'
 if [ -f "$HOME/fail-install" ]; then
   printf 'uv: install failed\n' >&2

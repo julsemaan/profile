@@ -14,4 +14,4 @@ if target=$(readlink "$link"); then
   fi
 fi
 
-curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh | sh
+curl -LsSf https://raw.githubusercontent.com/julsemaan/mux15/main/install.sh | sh -s -- --branch main
