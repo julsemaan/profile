@@ -1,0 +1,8 @@
+{
+  "providerOrder": ["openai-codex", "claude-bridge"],
+  "windows": ["fiveHour", "weekly"],
+  "display": {
+    "format": "{label}: {remaining}% left ↺{reset}",
+    "separator": "   "
+  }
+}

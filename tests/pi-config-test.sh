@@ -38,6 +38,9 @@ fi
 assert_success "install syncs keybindings.json to ~/.pi/agent" \
   grep -Eq '^[[:space:]]*exact_sync_files="([^" ]+ )*keybindings\.json([ "])' "$install_file"
 
+assert_success "install syncs usage.json to ~/.pi/agent" \
+  grep -Eq '^[[:space:]]*exact_sync_files="([^" ]+ )*usage\.json([ "])' "$install_file"
+
 if node - "$REPO_ROOT/.pi/keybindings.json" <<'NODE'; then
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -56,13 +59,27 @@ else
   test_fail ".pi/settings.json defaults to gpt-6-luna" "defaultModel is not gpt-6-luna"
 fi
 
-for pkg in "npm:pi-web-access" "npm:@earendil-works/pi-tui" "npm:pi-mcp-adapter" "npm:mux15-pi@0.5.0" "npm:pi-claude-bridge" "./packages/ssh-paste-image" "npm:@tintinweb/pi-subagents@0.26.3" "https://github.com/DietrichGebert/ponytail@v4.7.0"; do
-  if grep -qF "$pkg" "$settings_json"; then
+for pkg in "npm:pi-web-access" "npm:@earendil-works/pi-tui" "npm:pi-mcp-adapter" "npm:mux15-pi@0.5.0" "npm:pi-claude-bridge" "npm:@patrick-lindemann/pi-usage@0.5.3" "./packages/ssh-paste-image" "npm:@tintinweb/pi-subagents@0.26.3" "https://github.com/DietrichGebert/ponytail@v4.7.0"; do
+  if grep -qF "\"$pkg\"" "$settings_json"; then
     test_pass ".pi/settings.json contains $pkg"
   else
     test_fail ".pi/settings.json contains $pkg" "missing: $pkg"
   fi
 done
+
+if node - "$REPO_ROOT/.pi/usage.json" <<'NODE'; then
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const usage = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+assert.deepEqual(usage.providerOrder, ['openai-codex', 'claude-bridge']);
+assert.deepEqual(usage.windows, ['fiveHour', 'weekly']);
+assert.match(usage.display.format, /\{remaining\}/);
+assert.match(usage.display.format, /\{reset\}/);
+NODE
+  test_pass ".pi/usage.json configures both providers and displays remaining quotas with resets"
+else
+  test_fail ".pi/usage.json configures both providers and displays remaining quotas with resets" "missing file, invalid JSON, or incorrect settings"
+fi
 
 if [[ -f "$REPO_ROOT/.pi/extensions/subagent-profiles.ts" && ! -e "$REPO_ROOT/.pi/extensions/subagent" ]]; then
   test_pass "native subagents replaces the legacy extension"
