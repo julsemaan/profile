@@ -4,5 +4,19 @@
   "display": {
     "format": "{label}: {remaining}% left ↺{reset}",
     "separator": "   "
+  },
+  "providers": {
+    "openai-codex": {
+      "display": {
+        "barColor": "#8bd5ca",
+        "colors": { "normal": "#8bd5ca" }
+      }
+    },
+    "claude-bridge": {
+      "display": {
+        "barColor": "#f5a97f",
+        "colors": { "normal": "#f5a97f" }
+      }
+    }
   }
 }
