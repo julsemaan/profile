@@ -61,6 +61,7 @@ const PR_EXECUTION_INSTRUCTIONS = `This execution is authorized to implement the
 4. Inspect the diff and commit only the intended changes.
 5. Read and follow the existing github-open-pr or bitbucket-open-pr skill according to the remote. Preserve its clean-worktree checks, duplicate detection, supported-host rules, push-failure handling, and one-push behavior.
 6. Report the commit SHA and pull request URL.`;
+const TMUX_PR_PLAN_INSTRUCTION = "After implementing and validating the plan, commit the intended changes and open a pull request using the github-open-pr or bitbucket-open-pr skill according to the remote. Report the PR URL.";
 const AUTO_PLAN_BUILD_INSTRUCTIONS = `This is an explicitly activated /plan-build workflow. Stay in plan mode while exploring and asking questions. Agent and SubagentWorkflow may only delegate read-only inspection, research, or planning; pass these restrictions to delegates. Do not infer completion from an ordinary response or a question. Once all required questions are answered, call finish_plan exactly once with a nonempty, self-contained plan containing decisions, files, implementation steps, and validation. The tool will start a fresh build session after this turn settles.`;
 const FINISH_PLAN_PARAMS = Type.Object({
 	plan: Type.String({ minLength: 1, description: "A nonempty, self-contained plan with decisions, files, implementation steps, and validation." }),
@@ -681,7 +682,7 @@ export default function buildPlanMode(pi: ExtensionAPI) {
 		ctx: ExtensionCommandContext,
 		options: ExecutePlanOptions = {},
 	): Promise<void> {
-		const extraInstructions = options.pr
+		const extraInstructions = options.pr && !options.tmux
 			? [args?.trim(), PR_EXECUTION_INSTRUCTIONS].filter(Boolean).join("\n\n")
 			: options.automatic
 				? AUTO_BUILD_EXECUTION_INSTRUCTIONS
@@ -850,7 +851,8 @@ export default function buildPlanMode(pi: ExtensionAPI) {
 			return;
 		}
 
-		await executePlanHandoff(afterEntry.text, args, ctx, options);
+		const plan = options.tmux && options.pr ? `${afterEntry.text}\n\n${TMUX_PR_PLAN_INSTRUCTION}` : afterEntry.text;
+		await executePlanHandoff(plan, args, ctx, options);
 	}
 
 	pi.registerCommand("execute-plan", {
@@ -873,17 +875,22 @@ export default function buildPlanMode(pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerCommand("execute-plan-tmux", {
-		description: "Finalize current plan, then start a fresh build session to perform a tmux handoff",
-		handler: async (args, ctx) => {
-			if (!ctx.isIdle()) {
-				ctx.ui.notify("Wait for the current turn to finish before executing the plan.", "warning");
-				return;
-			}
+	for (const [name, description, pr] of [
+		["execute-plan-tmux", "Finalize current plan, then start a fresh build session to perform a tmux handoff", false],
+		["execute-plan-tmux-pr", "Finalize current plan, then hand off implementation and pull request creation to tmux", true],
+	] as const) {
+		pi.registerCommand(name, {
+			description,
+			handler: async (args, ctx) => {
+				if (!ctx.isIdle()) {
+					ctx.ui.notify("Wait for the current turn to finish before executing the plan.", "warning");
+					return;
+				}
 
-			await finalizeAndHandoff(args, ctx, { tmux: true });
-		},
-	});
+				await finalizeAndHandoff(args, ctx, { tmux: true, pr });
+			},
+		});
+	}
 
 	pi.registerCommand("execute-plan-pr", {
 		description: "Finalize current plan, then implement, commit, push, and open a pull request",
