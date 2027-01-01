@@ -419,8 +419,8 @@ define_keymap(re.compile(termStr, re.IGNORECASE),{
 # Physical Alt is right Ctrl here. Keep it held so Ghostty can't mistake
 # a synthetic Home/End for Ctrl+Home/End. See config.ghostty.
 define_keymap(re.compile(r"^(com\.mitchellh\.)?ghostty$", re.IGNORECASE), {
-    K("RC-Left"): K("RC-F15"),
-    K("RC-Right"): K("RC-F16"),
+    K("RC-Left"): K("RC-F7"),
+    K("RC-Right"): K("RC-F8"),
 }, "Ghostty line navigation")
 
 # None referenced here originally

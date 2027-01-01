@@ -21,10 +21,10 @@ fi
 # Physical Alt is right Ctrl in Kinto. Both sides must agree on the keys
 # used to send plain Home/End without releasing Ctrl.
 kinto_config="$REPO_ROOT/utils/kinto.py"
-assert_success "Kinto maps Alt+Left to Ctrl+F15" grep -Fq 'K("RC-Left"): K("RC-F15")' "$kinto_config"
-assert_success "Kinto maps Alt+Right to Ctrl+F16" grep -Fq 'K("RC-Right"): K("RC-F16")' "$kinto_config"
-assert_success "Ghostty sends Home for Ctrl+F15" grep -Fxq 'keybind = ctrl+f15=csi:H' "$ghostty_config"
-assert_success "Ghostty sends End for Ctrl+F16" grep -Fxq 'keybind = ctrl+f16=csi:F' "$ghostty_config"
+assert_success "Kinto maps Alt+Left to Ctrl+F7" grep -Fq 'K("RC-Left"): K("RC-F7")' "$kinto_config"
+assert_success "Kinto maps Alt+Right to Ctrl+F8" grep -Fq 'K("RC-Right"): K("RC-F8")' "$kinto_config"
+assert_success "Ghostty sends Home for Ctrl+F7" grep -Fxq 'keybind = ctrl+f7=csi:H' "$ghostty_config"
+assert_success "Ghostty sends End for Ctrl+F8" grep -Fxq 'keybind = ctrl+f8=csi:F' "$ghostty_config"
 
 # pi binds ctrl+home and ctrl+end to the transcript top/bottom jumps. A Ghostty
 # `csi:H` / `csi:F` override sends the unmodified `home` / `end` sequence instead,
